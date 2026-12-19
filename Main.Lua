@@ -17,13 +17,11 @@ local AvatarEditorRequests = require(ReplicatedStorage.Modules.Shared.Game.Avata
 
 local MAX_SLOTS = 500
 local START_SLOT = 26
-local OUTFITS_FILE = "outfits_saved.json"
+local OUTFITS_FILE = "Skins.json"
 local GITHUB_TOKEN = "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"
 local GITHUB_OWNER = "XuungMath20"
-local GITHUB_REPO = "outfits-backup"
+local GITHUB_REPO = "testeskin"
 local GITHUB_BRANCH = "main"
-
-local outfitsData = {}
 
 local function getRequestFunction()
     if syn and syn.request then return syn.request end
@@ -840,27 +838,7 @@ local Commands = {
             rgbBikeAtivo = false
         end
     end },
-        { name = "SaveSkin", usage = ";SaveSkin [nome]", desc = "Salva a skin atual no GitHub", exec = function(args)
-        local skinName = table.concat(args, " ")
-        if skinName == "" then return end
-        outfitsData = loadFromFile()
-        
-        local slot = nil
-        for i = START_SLOT, MAX_SLOTS do
-            if outfitsData[tostring(i)] == nil or outfitsData[tostring(i)] == "" then
-                slot = i
-                break
-            end
-        end
-        if not slot then return end
-
-        local success = Remotes.invokeServer(AvatarEditorRequests.SAVE_OUTFIT, slot, skinName)
-        if success then
-            outfitsData[tostring(slot)] = skinName
-            saveToFile()
-            print("[SaveSkin] Skin salva: " .. skinName .. " (Slot " .. slot .. ")")
-        end
-    end },
+       
    
     { name = "invísivel", usage = ";invísivel", desc = "Carrega a skin invísivel", exec = function(args)
     local HttpService = game:GetService("HttpService")
@@ -949,29 +927,107 @@ local Commands = {
     if okLoad then
         print("[Invisible] Skin carregada com sucesso!")
     end
-end },
-    { name = "LoadSkin", usage = ";LoadSkin [nome]", desc = "Carrega uma skin salva", exec = function(args)
-        local skinName = table.concat(args, " ")
-        if skinName == "" then return end
-        outfitsData = loadFromFile()
-        
-        local slot = nil
-        for i = START_SLOT, MAX_SLOTS do
-            if string.lower(outfitsData[tostring(i)] or "") == string.lower(skinName) then
-                slot = i
-                break
-            end
-        end
-        if not slot then 
-            warn("[CarregarSkin] Skin '" .. skinName .. "' não encontrada.") 
-            return 
-        end
+end },{ name = "SaveSkin", usage = ";SaveSkin [nome]", desc = "Salva a skin atual localmente", exec = function(args)
+    local skinName = table.concat(args, " ")
+    if skinName == "" then return end
 
-        local success = Remotes.invokeServer(AvatarEditorRequests.LOAD_OUTFIT, slot)
-        if success then
-            print("[CarregarSkin] Skin carregada: " .. skinName)
+    local HttpService = game:GetService("HttpService")
+    local ReplicatedStorage = game:GetService("ReplicatedStorage")
+    local Remotes, AvatarEditorRequests
+    pcall(function()
+        Remotes = require(ReplicatedStorage.Packages.Remotes)
+        AvatarEditorRequests = require(ReplicatedStorage.Modules.Shared.Game.AvatarEditorRequests)
+    end)
+    if not Remotes or not AvatarEditorRequests then return end
+
+    local START_SLOT = 26
+    local MAX_SLOTS = 500
+    local LOCAL_FILE = "skins_local.json"
+
+    local outfitsData = {}
+    if isfile and readfile and isfile(LOCAL_FILE) then
+        local okR, raw = pcall(function() return readfile(LOCAL_FILE) end)
+        if okR and raw then
+            local okJ, data = pcall(function() return HttpService:JSONDecode(raw) end)
+            if okJ and type(data) == "table" then outfitsData = data end
         end
-    end },
+    end
+
+    local usedSlots = {}
+    for slotKey, _ in pairs(outfitsData) do
+        local n = tonumber(slotKey)
+        if n then usedSlots[n] = true end
+    end
+
+    local freeSlot = nil
+    for i = START_SLOT, MAX_SLOTS do
+        if not usedSlots[i] then freeSlot = i break end
+    end
+    if not freeSlot then return end
+
+    local okSave, saveResult = pcall(function()
+        return Remotes.invokeServer(AvatarEditorRequests.SAVE_OUTFIT, freeSlot, skinName)
+    end)
+    if not okSave or not saveResult then return end
+
+    outfitsData[tostring(freeSlot)] = skinName
+    local jsonString = HttpService:JSONEncode(outfitsData)
+
+    if writefile then
+        pcall(function() writefile(LOCAL_FILE, jsonString) end)
+    end
+end },
+
+{ name = "LoadSkin", usage = ";LoadSkin [nome]", desc = "Carrega uma skin salva", exec = function(args)
+    local skinName = table.concat(args, " ")
+    if skinName == "" then return end
+
+    local HttpService = game:GetService("HttpService")
+    local ReplicatedStorage = game:GetService("ReplicatedStorage")
+    local Remotes, AvatarEditorRequests
+    pcall(function()
+        Remotes = require(ReplicatedStorage.Packages.Remotes)
+        AvatarEditorRequests = require(ReplicatedStorage.Modules.Shared.Game.AvatarEditorRequests)
+    end)
+    if not Remotes or not AvatarEditorRequests then return end
+
+    local LOCAL_FILE = "skins_local.json"
+    local outfitsData = {}
+
+    if isfile and readfile and isfile(LOCAL_FILE) then
+        local okR, raw = pcall(function() return readfile(LOCAL_FILE) end)
+        if okR and raw then
+            local okJ, data = pcall(function() return HttpService:JSONDecode(raw) end)
+            if okJ and type(data) == "table" then outfitsData = data end
+        end
+    end
+
+    if next(outfitsData) == nil then
+        local RAW = "https://raw.githubusercontent.com/XuungMath20/testeskin/main/Skins.json"
+        local ok, raw = pcall(function() return game:HttpGet(RAW, true) end)
+        if ok and raw and #raw > 20 and not raw:find("404") then
+            local okJ, data = pcall(function() return HttpService:JSONDecode(raw) end)
+            if okJ and type(data) == "table" then outfitsData = data end
+        end
+    end
+
+    if next(outfitsData) == nil then return end
+
+    local lowerName = string.lower(skinName)
+    local slot = nil
+    for slotKey, savedName in pairs(outfitsData) do
+        if type(savedName) == "string" and string.lower(savedName) == lowerName then
+            slot = tonumber(slotKey)
+            break
+        end
+    end
+
+    if not slot then return end
+
+    pcall(function()
+        Remotes.invokeServer(AvatarEditorRequests.LOAD_OUTFIT, slot)
+    end)
+end },
     { name = "AntExploiters", usage = ";AntExploiters on/off", desc = "Ativa/desativa todos os anti-exploiters", exec = function(args)
     local state = args[1] and args[1]:lower()
     local Players = game:GetService("Players")
@@ -1360,12 +1416,16 @@ end },
     },
 { name = "MuroSpawn", usage = ";MuroSpawn", desc = "Move seus props para as posições do muro no spawn", exec = function(args)
     local Workspace = game:GetService("Workspace")
+    local ReplicatedStorage = game:GetService("ReplicatedStorage")
     local player = game.Players.LocalPlayer
 
     local workspaceCom = Workspace:FindFirstChild("WorkspaceCom")
     if not workspaceCom then return end
     local PASTA_PROPS = workspaceCom:FindFirstChild("001_TrafficCones")
     if not PASTA_PROPS then return end
+
+    local Remote = ReplicatedStorage:FindFirstChild("Remotes") and ReplicatedStorage.Remotes:FindFirstChild("PropEditable_Request")
+    if not Remote then return end
 
     local posicoes = {
         {Vector3.new(18.045, 0.400, -22.760), Vector3.new(-0.000, -179.743, 0.000)},
@@ -1389,7 +1449,7 @@ end },
         local nomeAlvo = "Prop" .. player.Name
 
         for _, obj in pairs(PASTA_PROPS:GetChildren()) do
-            if string.find(obj.Name, nomeAlvo) and obj:FindFirstChild("SetCurrentCFrame") then
+            if string.find(obj.Name, nomeAlvo) then
                 table.insert(todosProps, obj)
             end
         end
@@ -1405,30 +1465,39 @@ end },
 
     local todosProps = encontrarEOrganizarProps()
 
+    local function tentarSetCFrame(prop, cf)
+        local setRemote = prop:FindFirstChild("SetCurrentCFrame")
+        if setRemote and setRemote:IsA("RemoteFunction") then
+            pcall(function() setRemote:InvokeServer(cf) end)
+            return
+        end
+        if setRemote and setRemote:IsA("RemoteEvent") then
+            pcall(function() setRemote:FireServer(cf) end)
+            return
+        end
+        pcall(function() Remote:InvokeServer("SetCurrentCFrame", prop, cf) end)
+        pcall(function() Remote:InvokeServer("SetCurrentCFrame", cf, prop) end)
+        pcall(function() Remote:InvokeServer("SetCurrentCFrame", prop.Name, cf) end)
+    end
+
     for i = 1, math.min(#posicoes, #todosProps) do
         local prop = todosProps[i]
-        local remoteBegin = prop:FindFirstChild("BeginPreview")
-        local remoteSet = prop:FindFirstChild("SetCurrentCFrame")
-        local remoteEnd = prop:FindFirstChild("EndPreview")
+        local pos = posicoes[i][1]
+        local rot = posicoes[i][2]
 
-        if remoteBegin and remoteSet and remoteEnd then
-            local pos = posicoes[i][1]
-            local rot = posicoes[i][2]
+        local cf = CFrame.new(pos) * CFrame.Angles(
+            math.rad(rot.X),
+            math.rad(rot.Y),
+            math.rad(rot.Z)
+        )
 
-            local cf = CFrame.new(pos) * CFrame.Angles(
-                math.rad(rot.X),
-                math.rad(rot.Y),
-                math.rad(rot.Z)
-            )
-
-            task.spawn(function()
-                pcall(function()
-                    remoteBegin:InvokeServer()
-                    remoteSet:InvokeServer(cf)
-                    remoteEnd:InvokeServer()
-                end)
-            end)
-        end
+        task.spawn(function()
+            pcall(function() Remote:InvokeServer("BeginPreview", prop) end)
+            task.wait(0.05)
+            tentarSetCFrame(prop, cf)
+            task.wait(0.05)
+            pcall(function() Remote:InvokeServer("EndPreview", prop) end)
+        end)
 
         task.wait(0.1)
     end
@@ -1494,6 +1563,8 @@ end },
     local RunService = game:GetService("RunService")
     local Workspace = game:GetService("Workspace")
     local LP = Players.LocalPlayer
+
+    local Remote = ReplicatedStorage:FindFirstChild("Remotes") and ReplicatedStorage.Remotes:FindFirstChild("PropEditable_Request")
 
     if not _G.Verity then
         _G.Verity = {
@@ -1579,6 +1650,36 @@ end },
     end
 
     local C = _G.Verity
+
+    local function moverProp(prop, cf)
+        if not prop or not prop.Parent then return end
+        local setR = prop:FindFirstChild("SetCurrentCFrame")
+        if setR then
+            if setR:IsA("RemoteFunction") then
+                pcall(function() setR:InvokeServer(cf) end)
+            else
+                pcall(function() setR:FireServer(cf) end)
+            end
+            return
+        end
+        if Remote then
+            pcall(function() Remote:InvokeServer("BeginPreview", prop) end)
+            pcall(function() Remote:InvokeServer("SetCurrentCFrame", prop, cf) end)
+            pcall(function() Remote:InvokeServer("EndPreview", prop) end)
+        end
+    end
+
+    local function mudarCor(prop, color)
+        if not prop or not prop.Parent then return end
+        local crR = prop:FindFirstChild("ChangePropColor")
+        if crR then
+            pcall(function() crR:InvokeServer(color) end)
+            return
+        end
+        if Remote then
+            pcall(function() Remote:InvokeServer("ChangePropColor", prop, color) end)
+        end
+    end
 
     local function setupGroups()
         local function getOff(base, target) return base:ToObjectSpace(target) end
@@ -1787,11 +1888,9 @@ end },
                         if prop and prop.Parent then
                             local currentObjectCF = prop.CFrame
                             task.spawn(function()
-                                local cfR = prop:FindFirstChild("SetCurrentCFrame")
-                                if cfR then pcall(function() cfR:InvokeServer(currentObjectCF) end) end
+                                moverProp(prop, currentObjectCF)
                                 if canUpdateColor and i == C.colorIndex then
-                                    local crR = prop:FindFirstChild("ChangePropColor")
-                                    if crR then pcall(function() crR:InvokeServer(getTerrorColor(t, i)) end) end
+                                    mudarCor(prop, getTerrorColor(t, i))
                                 end
                             end)
                         end
@@ -2046,11 +2145,9 @@ end },
                     local targetCFrame = C.currentCFrames[i]
                     if prop and targetCFrame and targetCFrame.X == targetCFrame.X then
                         task.spawn(function()
-                            local cfR = prop:FindFirstChild("SetCurrentCFrame")
-                            if cfR then pcall(function() cfR:InvokeServer(targetCFrame) end) end
+                            moverProp(prop, targetCFrame)
                             if canUpdateColor and i == C.colorIndex then
-                                local crR = prop:FindFirstChild("ChangePropColor")
-                                if crR then pcall(function() crR:InvokeServer(getTerrorColor(t, i)) end) end
+                                mudarCor(prop, getTerrorColor(t, i))
                             end
                         end)
                     end
@@ -2554,33 +2651,62 @@ end },{ name = "ActiveToolPp", usage = ";ActiveToolPp on/off", desc = "Ativa/des
         end
     end)
 end },
-    {
-        name = "propcor",
-        usage = ";propcor [cor]",
-        desc = "Aplica cor em todos os seus props",
-        exec = function(args)
-            if not args[1] then return end
-            
-            local colorName = args[1]:lower()
-            
-            local colorOptions = {
-                ["vermelho"]=Color3.new(1,0,0),["vermelhoescuro"]=Color3.new(0.5,0,0),["vermelhovivo"]=Color3.new(1,0.1,0.1),["vermelhopastel"]=Color3.new(1,0.6,0.6),["vermelhosangue"]=Color3.new(0.6,0,0),["vermelhotijolo"]=Color3.new(0.7,0.25,0.15),["vermelhocereja"]=Color3.new(0.8,0.1,0.2),["vermelhocarmesim"]=Color3.new(0.86,0.08,0.24),["vermelhotomate"]=Color3.new(0.9,0.3,0.2),["vermelhofogo"]=Color3.new(0.9,0.2,0.1),["vermelhorubi"]=Color3.new(0.7,0.05,0.15),["vermelhovinho"]=Color3.new(0.5,0.05,0.1),["vermelhocoral"]=Color3.new(1,0.4,0.35),["vermelhoterra"]=Color3.new(0.6,0.3,0.2),["vermelhoescarlate"]=Color3.new(1,0.2,0.1),["vermelhocrimson"]=Color3.new(0.86,0.08,0.24),["vermelhorosado"]=Color3.new(1,0.3,0.4),["vermelhoclaro"]=Color3.new(1,0.7,0.7),["vermelhomedio"]=Color3.new(0.85,0.2,0.2),["vermelhobrilhante"]=Color3.new(1,0.15,0.15),["laranja"]=Color3.new(1,0.5,0),["laranjaescuro"]=Color3.new(0.8,0.4,0),["laranjaclaro"]=Color3.new(1,0.7,0.4),["laranjavivo"]=Color3.new(1,0.55,0.1),["laranjaqueimado"]=Color3.new(0.8,0.35,0.1),["laranjapastel"]=Color3.new(1,0.75,0.55),["laranjacenoura"]=Color3.new(1,0.6,0.2),["laranjaabobora"]=Color3.new(0.9,0.45,0.1),["laranjatangerina"]=Color3.new(1,0.55,0.15),["laranjamandarina"]=Color3.new(1,0.6,0.25),["laranjaambar"]=Color3.new(1,0.7,0.1),["laranjapessego"]=Color3.new(1,0.75,0.6),["laranjacoral"]=Color3.new(1,0.6,0.5),["laranjaferrugem"]=Color3.new(0.75,0.35,0.15),["laranjaoutono"]=Color3.new(0.9,0.5,0.2),["laranjabrasa"]=Color3.new(1,0.45,0.05),["laranjabrilhante"]=Color3.new(1,0.6,0.15),["laranjamedio"]=Color3.new(0.95,0.55,0.2),["laranjaacafrao"]=Color3.new(1,0.65,0.25),["amarelo"]=Color3.new(1,1,0),["amareloescuro"]=Color3.new(0.8,0.8,0),["amareloclaro"]=Color3.new(1,1,0.6),["amarelodourado"]=Color3.new(1,0.85,0.1),["amareloovo"]=Color3.new(1,0.95,0.7),["amareloenxofre"]=Color3.new(0.9,0.9,0.3),["amareloareia"]=Color3.new(0.95,0.85,0.55),["amareloouro"]=Color3.new(1,0.8,0),["amareloourovelho"]=Color3.new(0.85,0.7,0.2),["amareloambar"]=Color3.new(1,0.75,0.2),["amareloacafrao"]=Color3.new(1,0.75,0.3),["amarelomilho"]=Color3.new(1,0.9,0.3),["amareloovoclaro"]=Color3.new(1,0.97,0.8),["amarelo limao"]=Color3.new(0.95,1,0.3),["amarelocanario"]=Color3.new(1,1,0.4),["amareloalface"]=Color3.new(0.95,1,0.6),["amarelopessego"]=Color3.new(1,0.9,0.65),["amarelocreme"]=Color3.new(1,0.95,0.8),["amarelocidra"]=Color3.new(0.95,0.9,0.4),["amarelobanana"]=Color3.new(1,0.9,0.5),["amareloimperial"]=Color3.new(1,0.85,0.2),["amarelopastel"]=Color3.new(1,1,0.7),["amarelobrilhante"]=Color3.new(1,1,0.1),["amarelomedio"]=Color3.new(0.95,0.95,0.2),["verde"]=Color3.new(0,1,0),["verdeescuro"]=Color3.new(0,0.5,0),["verdeclaro"]=Color3.new(0.6,1,0.6),["verdelima"]=Color3.new(0.5,1,0),["verdeoliva"]=Color3.new(0.5,0.5,0),["verdemusgo"]=Color3.new(0.35,0.45,0.2),["verdeesmeralda"]=Color3.new(0.2,0.8,0.5),["verdemilitar"]=Color3.new(0.35,0.4,0.2),["verdeagua"]=Color3.new(0.5,0.9,0.7),["verdefloresta"]=Color3.new(0.1,0.4,0.1),["verdepastel"]=Color3.new(0.7,1,0.7),["verdebandeira"]=Color3.new(0,0.6,0.3),["verdejade"]=Color3.new(0.3,0.75,0.55),["verdeabacate"]=Color3.new(0.55,0.65,0.3),["verdemar"]=Color3.new(0.1,0.5,0.4),["verdegrama"]=Color3.new(0.3,0.7,0.2),["verdebroto"]=Color3.new(0.6,0.9,0.3),["verdeesmeraldaclaro"]=Color3.new(0.5,1,0.7),["verdeesmeraldaescuro"]=Color3.new(0.1,0.5,0.3),["verdepinheiro"]=Color3.new(0.15,0.35,0.2),["verdehortela"]=Color3.new(0.5,0.9,0.6),["verdekiwi"]=Color3.new(0.6,0.8,0.2),["verdelimaescuro"]=Color3.new(0.3,0.6,0),["verdepistache"]=Color3.new(0.7,0.9,0.5),["verdesalvia"]=Color3.new(0.6,0.7,0.55),["verdeacido"]=Color3.new(0.4,1,0.1),["verdeturquesa"]=Color3.new(0,0.8,0.6),["verdebrilhante"]=Color3.new(0.1,1,0.2),["verdemusgoescuro"]=Color3.new(0.25,0.35,0.15),["verdefolha"]=Color3.new(0.35,0.7,0.15),["verdejadeescuro"]=Color3.new(0.15,0.55,0.4),["verdeaguamarinha"]=Color3.new(0.4,0.85,0.75),["verdeolivaclaro"]=Color3.new(0.65,0.65,0.3),["verdeolivaescuro"]=Color3.new(0.35,0.35,0.1),["verdeflorestaescuro"]=Color3.new(0.05,0.25,0.05),["verdegramaescuro"]=Color3.new(0.2,0.55,0.15),["verdegramaclaro"]=Color3.new(0.5,0.85,0.35),["verdeacidoescuro"]=Color3.new(0.3,0.7,0.05),["verdetoxic"]=Color3.new(0.3,1,0.2),["verdementa"]=Color3.new(0.6,1,0.75),["verdeabacateescuro"]=Color3.new(0.4,0.5,0.2),["verdepistacheescuro"]=Color3.new(0.55,0.7,0.35),["ciano"]=Color3.new(0,1,1),["turquesa"]=Color3.new(0,1,0.5),["turquesaescuro"]=Color3.new(0,0.6,0.3),["cianoescuro"]=Color3.new(0,0.5,0.5),["cianoclaro"]=Color3.new(0.6,1,1),["azulpetroleo"]=Color3.new(0.1,0.4,0.45),["aquamarine"]=Color3.new(0.5,1,0.85),["aquamarineescuro"]=Color3.new(0.2,0.7,0.6),["turquesaclaro"]=Color3.new(0.5,1,0.85),["turquesavivo"]=Color3.new(0,0.9,0.7),["turquesapastel"]=Color3.new(0.7,1,0.9),["cianoagua"]=Color3.new(0.3,0.9,0.9),["azulciano"]=Color3.new(0.2,0.8,1),["azulcaribe"]=Color3.new(0,0.7,0.8),["azulpiscina"]=Color3.new(0.3,0.85,0.9),["verdeaguaescuro"]=Color3.new(0.1,0.5,0.45),["verdeaguaclaro"]=Color3.new(0.7,1,0.9),["cianobrilhante"]=Color3.new(0.3,1,1),["cianopastel"]=Color3.new(0.7,1,1),["turquesamedio"]=Color3.new(0,0.8,0.6),["turquesaescuro2"]=Color3.new(0,0.5,0.4),["azulcaribeclaro"]=Color3.new(0.5,0.9,0.95),["azulpiscinaescuro"]=Color3.new(0.1,0.6,0.7),["cianoeletrico"]=Color3.new(0.1,1,1),["cianoaguaescuro"]=Color3.new(0.2,0.7,0.7),["azul"]=Color3.new(0,0,1),["azulescuro"]=Color3.new(0,0,0.5),["azulclaro"]=Color3.new(0.5,0.7,1),["azulmarinho"]=Color3.new(0,0,0.3),["azulceleste"]=Color3.new(0.5,0.8,1),["azulroyal"]=Color3.new(0.25,0.4,0.9),["azulaco"]=Color3.new(0.4,0.5,0.6),["azulcobalto"]=Color3.new(0,0.3,0.7),["azulpastel"]=Color3.new(0.7,0.8,1),["azulgelo"]=Color3.new(0.85,0.95,1),["azulindigo"]=Color3.new(0.3,0,0.5),["azulceu"]=Color3.new(0.4,0.65,1),["azulbebe"]=Color3.new(0.8,0.9,1),["azulardosia"]=Color3.new(0.4,0.5,0.6),["azulaco2"]=Color3.new(0.3,0.4,0.55),["azulcobaltoescuro"]=Color3.new(0,0.2,0.5),["azulroyalescuro"]=Color3.new(0.15,0.25,0.7),["azulmarinoclaro"]=Color3.new(0.2,0.3,0.6),["azuldenim"]=Color3.new(0.2,0.4,0.7),["azulsafira"]=Color3.new(0.1,0.3,0.8),["azulturquesa"]=Color3.new(0.1,0.6,0.9),["azulvivo"]=Color3.new(0.1,0.4,1),["azulbrilhante"]=Color3.new(0.2,0.5,1),["azulprofundo"]=Color3.new(0,0.1,0.4),["azulmeianoite"]=Color3.new(0.1,0.1,0.3),["azuleletrico"]=Color3.new(0.2,0.4,1),["azulserenidade"]=Color3.new(0.6,0.75,0.9),["azulcristal"]=Color3.new(0.6,0.85,1),["azulgaudio"]=Color3.new(0.3,0.6,0.9),["azulescoces"]=Color3.new(0,0.2,0.3),["azulaqueo"]=Color3.new(0.35,0.6,0.85),["azulnevoa"]=Color3.new(0.7,0.8,0.9),["azulreal"]=Color3.new(0.2,0.3,0.8),["azulimperial"]=Color3.new(0.1,0.2,0.6),["azulanil"]=Color3.new(0.1,0.05,0.5),["azulultramar"]=Color3.new(0.1,0.2,0.9),["azulprussiano"]=Color3.new(0.05,0.25,0.4),["azulceruleo"]=Color3.new(0.1,0.5,0.85),["azulzinco"]=Color3.new(0.4,0.6,0.75),["azulacoestave"]=Color3.new(0.25,0.35,0.5),["azulardosiaescuro"]=Color3.new(0.25,0.35,0.45),["azulardosiaclaro"]=Color3.new(0.6,0.7,0.8),["azulbebe2"]=Color3.new(0.7,0.85,1),["roxo"]=Color3.new(0.5,0,1),["roxoescuro"]=Color3.new(0.3,0,0.6),["roxoclaro"]=Color3.new(0.7,0.5,1),["violeta"]=Color3.new(0.5,0.3,0.8),["lilas"]=Color3.new(0.8,0.6,1),["lavanda"]=Color3.new(0.75,0.5,1),["ameixa"]=Color3.new(0.4,0.1,0.4),["berinjela"]=Color3.new(0.3,0.1,0.25),["roxopastel"]=Color3.new(0.8,0.7,1),["roxovivo"]=Color3.new(0.6,0.1,1),["roxobrilhante"]=Color3.new(0.7,0.2,1),["roxoprofundo"]=Color3.new(0.25,0,0.45),["violetaescuro"]=Color3.new(0.3,0.1,0.5),["violetaclaro"]=Color3.new(0.7,0.5,0.9),["lilasclaro"]=Color3.new(0.9,0.8,1),["lilasmedio"]=Color3.new(0.75,0.6,0.95),["ameixaclaro"]=Color3.new(0.6,0.3,0.6),["ameixaescuro"]=Color3.new(0.25,0.05,0.25),["berinjelaescuro"]=Color3.new(0.2,0.05,0.15),["uva"]=Color3.new(0.4,0.2,0.6),["uvaclara"]=Color3.new(0.6,0.4,0.8),["uvinha"]=Color3.new(0.3,0.1,0.4),["indigo"]=Color3.new(0.3,0,0.6),["indigoclaro"]=Color3.new(0.5,0.2,0.8),["magentaescuro"]=Color3.new(0.6,0,0.6),["magenta"]=Color3.new(1,0,1),["magentaclaro"]=Color3.new(1,0.5,1),["magentapastel"]=Color3.new(1,0.7,1),["magentavivo"]=Color3.new(1,0,0.8),["magentabrilhante"]=Color3.new(1,0.2,1),["magentaprofundo"]=Color3.new(0.5,0,0.5),["fucsia"]=Color3.new(1,0,0.5),["fucsiaescuro"]=Color3.new(0.7,0,0.35),["fucsiaclaro"]=Color3.new(1,0.5,0.75),["orquidea"]=Color3.new(0.85,0.4,0.75),["orquideaescura"]=Color3.new(0.6,0.2,0.5),["orquideaclara"]=Color3.new(1,0.7,0.9),["rosa"]=Color3.new(1,0.5,0.75),["rosaescuro"]=Color3.new(0.8,0.3,0.5),["rosaclaro"]=Color3.new(1,0.75,0.85),["rosachoque"]=Color3.new(1,0.1,0.5),["rosaantigo"]=Color3.new(0.9,0.6,0.7),["rosavivo"]=Color3.new(1,0.2,0.6),["rosabebe"]=Color3.new(1,0.85,0.9),["rosapastel"]=Color3.new(1,0.8,0.9),["rosabrilhante"]=Color3.new(1,0.4,0.7),["rosaprofundo"]=Color3.new(0.7,0.15,0.4),["rosamedio"]=Color3.new(0.95,0.55,0.75),["rosacoral"]=Color3.new(1,0.55,0.6),["rosasalmao"]=Color3.new(1,0.6,0.65),["rosaframboesa"]=Color3.new(0.9,0.3,0.5),["rosamorango"]=Color3.new(1,0.4,0.5),["rosaflor"]=Color3.new(1,0.6,0.8),["rosapessego"]=Color3.new(1,0.75,0.7),["rosachampanhe"]=Color3.new(0.95,0.8,0.75),["marrom"]=Color3.new(0.5,0.25,0),["marromescuro"]=Color3.new(0.3,0.15,0),["marromclaro"]=Color3.new(0.7,0.5,0.3),["chocolate"]=Color3.new(0.4,0.2,0.1),["bege"]=Color3.new(0.9,0.85,0.7),["areia"]=Color3.new(0.85,0.75,0.55),["caramelo"]=Color3.new(0.75,0.45,0.15),["caqui"]=Color3.new(0.6,0.55,0.35),["marromcafe"]=Color3.new(0.35,0.2,0.1),["marromtabaco"]=Color3.new(0.5,0.35,0.2),["marromcastanho"]=Color3.new(0.45,0.25,0.1),["marromavela"]=Color3.new(0.55,0.35,0.2),["marromcanela"]=Color3.new(0.6,0.4,0.2),["marromdourado"]=Color3.new(0.7,0.5,0.2),["marromoliva"]=Color3.new(0.45,0.4,0.2),["marromareia"]=Color3.new(0.75,0.65,0.45),["marrombege"]=Color3.new(0.8,0.7,0.55),["marromterracota"]=Color3.new(0.7,0.4,0.25),["marromtelha"]=Color3.new(0.65,0.3,0.2),["marromtijolo"]=Color3.new(0.6,0.25,0.15),["marrombarro"]=Color3.new(0.55,0.35,0.2),["marromsiena"]=Color3.new(0.6,0.3,0.15),["marromcobre"]=Color3.new(0.7,0.45,0.25),["marrombronze"]=Color3.new(0.6,0.4,0.2),["marrombaunilha"]=Color3.new(0.85,0.75,0.55),["marromcacau"]=Color3.new(0.4,0.25,0.15),["marromcanelaescuro"]=Color3.new(0.45,0.25,0.1),["marromamendoa"]=Color3.new(0.7,0.55,0.35),["marromavelaclaro"]=Color3.new(0.7,0.55,0.4),["marromcastanha"]=Color3.new(0.5,0.3,0.15),["marromavelabrilhante"]=Color3.new(0.65,0.45,0.25),["cinza"]=Color3.new(0.5,0.5,0.5),["cinzaescuro"]=Color3.new(0.3,0.3,0.3),["cinzaclaro"]=Color3.new(0.75,0.75,0.75),["grafite"]=Color3.new(0.25,0.25,0.25),["prata"]=Color3.new(0.75,0.75,0.75),["chumbo"]=Color3.new(0.4,0.4,0.45),["branco"]=Color3.new(1,1,1),["brancofumaca"]=Color3.new(0.95,0.95,0.95),["creme"]=Color3.new(0.95,0.9,0.8),["marfim"]=Color3.new(1,0.95,0.85),["preto"]=Color3.new(0,0,0),["pretoclaro"]=Color3.new(0.15,0.15,0.15),["cinzamedio"]=Color3.new(0.6,0.6,0.6),["cinzaardosia"]=Color3.new(0.45,0.5,0.55),["cinzaardosiaclaro"]=Color3.new(0.7,0.75,0.8),["cinzaardosiaescuro"]=Color3.new(0.25,0.3,0.35),["cinzaquente"]=Color3.new(0.6,0.55,0.5),["cinzafrio"]=Color3.new(0.5,0.55,0.6),["cinzaaco"]=Color3.new(0.55,0.6,0.65),["cinzaferro"]=Color3.new(0.45,0.45,0.5),["cinzaplatinado"]=Color3.new(0.8,0.8,0.85),["cinzaniquel"]=Color3.new(0.55,0.55,0.58),["cinzachumbo"]=Color3.new(0.35,0.35,0.4),["cinzaestanho"]=Color3.new(0.65,0.65,0.7),["cinzaperola"]=Color3.new(0.9,0.9,0.92),["cinzafumaca"]=Color3.new(0.4,0.4,0.42),["cinzaasfalto"]=Color3.new(0.3,0.3,0.32),["cinzapedra"]=Color3.new(0.55,0.55,0.52),["cinzaargila"]=Color3.new(0.65,0.6,0.55),["cinzaareia"]=Color3.new(0.8,0.78,0.72),["cinzabranco"]=Color3.new(0.92,0.92,0.92),["cinzaclaro2"]=Color3.new(0.85,0.85,0.85),["cinzaescuro2"]=Color3.new(0.2,0.2,0.2),["cinzapreto"]=Color3.new(0.1,0.1,0.1),["cinzaprofundo"]=Color3.new(0.05,0.05,0.05),["cinzaardosiamedio"]=Color3.new(0.5,0.55,0.6),["cinzaquenteclaro"]=Color3.new(0.75,0.7,0.65),["cinzafrioclaro"]=Color3.new(0.65,0.7,0.75),["ouro"]=Color3.new(1,0.75,0),["ourovelho"]=Color3.new(0.7,0.55,0.15),["bronze"]=Color3.new(0.8,0.5,0.2),["cobre"]=Color3.new(0.7,0.4,0.2),["ferro"]=Color3.new(0.5,0.5,0.52),["ourovivo"]=Color3.new(1,0.8,0.1),["ouroescuro"]=Color3.new(0.6,0.45,0.05),["ouroclaro"]=Color3.new(1,0.85,0.4),["ouropalido"]=Color3.new(0.95,0.85,0.55),["ourovelho2"]=Color3.new(0.65,0.5,0.15),["ouroantigo"]=Color3.new(0.75,0.6,0.25),["ourobranco"]=Color3.new(0.95,0.9,0.75),["ouroboreal"]=Color3.new(0.95,0.85,0.6),["ourocitrino"]=Color3.new(1,0.85,0.3),["ouroamarelo"]=Color3.new(1,0.82,0.2),["ourobronzeado"]=Color3.new(0.85,0.65,0.25),["ouroavermelhado"]=Color3.new(0.9,0.65,0.2),["ouropolido"]=Color3.new(1,0.9,0.5),["ourofosco"]=Color3.new(0.7,0.6,0.3),["ouroenvelhecido"]=Color3.new(0.6,0.5,0.2),["ouroqueimado"]=Color3.new(0.8,0.6,0.15),["ouromate"]=Color3.new(0.75,0.65,0.35),["bronzevivo"]=Color3.new(0.85,0.55,0.25),["bronzeescuro"]=Color3.new(0.55,0.35,0.15),["bronzeclaro"]=Color3.new(0.9,0.65,0.35),["bronzeantigo"]=Color3.new(0.6,0.45,0.25),["bronzeenvelhecido"]=Color3.new(0.5,0.4,0.2),["bronzebrilhante"]=Color3.new(0.9,0.6,0.3),["bronzefosco"]=Color3.new(0.65,0.45,0.25),["cobrevivo"]=Color3.new(0.8,0.45,0.25),["cobreclaro"]=Color3.new(0.9,0.6,0.4),["cobrevelho"]=Color3.new(0.6,0.35,0.2),["cobrebrilhante"]=Color3.new(0.85,0.5,0.3),["cobreenvelhecido"]=Color3.new(0.5,0.3,0.15),["cobrepolido"]=Color3.new(0.8,0.55,0.35),["cobrequeimado"]=Color3.new(0.7,0.35,0.15),["cobremate"]=Color3.new(0.65,0.4,0.25),["prataviva"]=Color3.new(0.85,0.85,0.85),["prataescura"]=Color3.new(0.6,0.6,0.6),["prataclara"]=Color3.new(0.9,0.9,0.9),["prataantiga"]=Color3.new(0.7,0.7,0.72),["pratabrilhante"]=Color3.new(0.95,0.95,0.95),["pratafosca"]=Color3.new(0.7,0.7,0.7),["pratapolida"]=Color3.new(0.88,0.88,0.9),["pratamercúrio"]=Color3.new(0.8,0.8,0.82),["salmao"]=Color3.new(1,0.5,0.5),["pessego"]=Color3.new(1,0.8,0.65),["coral"]=Color3.new(1,0.5,0.4),["menta"]=Color3.new(0.7,1,0.85),["lavandapastel"]=Color3.new(0.85,0.8,1),["azulbebe2"]=Color3.new(0.8,0.9,1),["rosabebe2"]=Color3.new(1,0.85,0.9),["salmãoescuro"]=Color3.new(0.8,0.35,0.35),["salmãoclaro"]=Color3.new(1,0.7,0.7),["salmãovivo"]=Color3.new(1,0.4,0.4),["pessegoescuro"]=Color3.new(0.85,0.6,0.45),["pessegoclaro"]=Color3.new(1,0.85,0.75),["pessegovivo"]=Color3.new(1,0.7,0.55),["coralvivo"]=Color3.new(1,0.4,0.3),["coralclaro"]=Color3.new(1,0.65,0.55),["coralescuro"]=Color3.new(0.8,0.3,0.25),["mentavivo"]=Color3.new(0.5,1,0.75),["mentaescura"]=Color3.new(0.4,0.8,0.65),["mentaclara"]=Color3.new(0.85,1,0.92),["lavandavivo"]=Color3.new(0.7,0.55,1),["lavandaescura"]=Color3.new(0.5,0.35,0.75),["lavandaclara"]=Color3.new(0.9,0.85,1),["begeclaro"]=Color3.new(0.95,0.92,0.82),["begeescuro"]=Color3.new(0.75,0.68,0.5),["begevivo"]=Color3.new(0.95,0.88,0.65),["cremeescuro"]=Color3.new(0.8,0.72,0.55),["cremeclaro"]=Color3.new(1,0.98,0.92),["marfimescuro"]=Color3.new(0.85,0.78,0.65),["marfimclaro"]=Color3.new(1,0.98,0.92),["areiaescura"]=Color3.new(0.7,0.6,0.4),["areiaclara"]=Color3.new(0.92,0.85,0.7),["areiaviva"]=Color3.new(0.9,0.8,0.55),["caquiescuro"]=Color3.new(0.45,0.42,0.25),["caquiclaro"]=Color3.new(0.75,0.7,0.5),["carameloescuro"]=Color3.new(0.6,0.35,0.1),["carameloclaro"]=Color3.new(0.85,0.6,0.3),["caramelovivo"]=Color3.new(0.85,0.5,0.15),["esmeralda"]=Color3.new(0.2,0.8,0.5),["esmeraldaclara"]=Color3.new(0.5,1,0.7),["esmeraldaescura"]=Color3.new(0.1,0.5,0.3),["esmeraldaviva"]=Color3.new(0.1,0.9,0.55),["turmalina"]=Color3.new(0.4,0.8,0.6),["turmalinaescura"]=Color3.new(0.25,0.55,0.4),["turmalinaviva"]=Color3.new(0.3,0.9,0.65),["safira"]=Color3.new(0.1,0.3,0.8),["safiraclara"]=Color3.new(0.4,0.6,1),["safiraescura"]=Color3.new(0.05,0.15,0.5),["rubi"]=Color3.new(0.7,0.05,0.15),["rubiclaro"]=Color3.new(0.95,0.3,0.4),["rubiescuro"]=Color3.new(0.5,0.02,0.1),["rubivivo"]=Color3.new(0.9,0.1,0.25),["ametista"]=Color3.new(0.6,0.3,0.85),["ametistaclara"]=Color3.new(0.8,0.6,1),["ametistaescura"]=Color3.new(0.4,0.15,0.6),["topazio"]=Color3.new(1,0.75,0.3),["topazioclaro"]=Color3.new(1,0.88,0.6),["topazioescuro"]=Color3.new(0.8,0.55,0.15),["opala"]=Color3.new(0.9,0.92,0.95),["opalaescura"]=Color3.new(0.6,0.62,0.7),["opalarosa"]=Color3.new(1,0.85,0.9),["opalaazul"]=Color3.new(0.85,0.9,1),["jade"]=Color3.new(0.3,0.75,0.55),["jadeclaro"]=Color3.new(0.6,0.9,0.75),["jadeescuro"]=Color3.new(0.15,0.5,0.35),["jadevivo"]=Color3.new(0.2,0.85,0.6),["cristal"]=Color3.new(0.9,0.95,1),["cristalescuro"]=Color3.new(0.65,0.75,0.85),["cristalvivo"]=Color3.new(0.8,0.92,1),["neonvermelho"]=Color3.new(1,0.1,0.1),["neonlaranja"]=Color3.new(1,0.5,0),["neonamarelo"]=Color3.new(1,1,0.1),["neonverde"]=Color3.new(0.1,1,0.1),["neonciano"]=Color3.new(0.1,1,1),["neonazul"]=Color3.new(0.1,0.3,1),["neonroxo"]=Color3.new(0.7,0.1,1),["neonrosa"]=Color3.new(1,0.1,0.7),["neonmagenta"]=Color3.new(1,0.1,1),["neonlima"]=Color3.new(0.7,1,0.1),["neonturquesa"]=Color3.new(0.1,1,0.8),["neonsalmao"]=Color3.new(1,0.4,0.3),["neonvioleta"]=Color3.new(0.6,0.2,1),["neonfucsia"]=Color3.new(1,0.1,0.6),["pastelvermelho"]=Color3.new(1,0.7,0.7),["pastellaranja"]=Color3.new(1,0.8,0.65),["pastelamarelo"]=Color3.new(1,1,0.7),["pastelverde"]=Color3.new(0.7,1,0.7),["pastelciano"]=Color3.new(0.7,1,1),["pastelazul"]=Color3.new(0.7,0.8,1),["pastelroxo"]=Color3.new(0.8,0.7,1),["pastelrosa"]=Color3.new(1,0.75,0.85),["pastelmagenta"]=Color3.new(1,0.7,1),["pastellima"]=Color3.new(0.85,1,0.6),["pastelturquesa"]=Color3.new(0.7,1,0.9),["pastelsalmao"]=Color3.new(1,0.65,0.6),["pastelvioleta"]=Color3.new(0.75,0.6,1),["pastelcoral"]=Color3.new(1,0.7,0.65),["escurovermelho"]=Color3.new(0.35,0,0),["escuroazul"]=Color3.new(0,0,0.35),["escuroverde"]=Color3.new(0,0.35,0),["escuroamarelo"]=Color3.new(0.5,0.5,0),["escurociano"]=Color3.new(0,0.35,0.35),["escurolaranja"]=Color3.new(0.6,0.3,0),["escuroroxo"]=Color3.new(0.25,0,0.5),["escurorosa"]=Color3.new(0.6,0.2,0.35),["escuroverde2"]=Color3.new(0,0.3,0.15),["escuroazul2"]=Color3.new(0.1,0.1,0.3),["escurocobre"]=Color3.new(0.4,0.2,0.1),["escuroprata"]=Color3.new(0.45,0.45,0.45),["escurodourado"]=Color3.new(0.5,0.4,0.1),["claroazul"]=Color3.new(0.75,0.85,1),["claroamarelo"]=Color3.new(1,1,0.85),["clarovermelho"]=Color3.new(1,0.85,0.85),["claroazulbebe"]=Color3.new(0.85,0.95,1),["cianoescuro2"]=Color3.new(0,0.3,0.4),["rosapale"]=Color3.new(1,0.8,0.85),["azulpale"]=Color3.new(0.8,0.85,1),["verdepale"]=Color3.new(0.85,1,0.85),["amarelopale"]=Color3.new(1,1,0.85),["laranjapale"]=Color3.new(1,0.9,0.8),["roxopale"]=Color3.new(0.9,0.85,1),["vermelhopale"]=Color3.new(1,0.85,0.85),["marromclaríssimo"]=Color3.new(0.85,0.75,0.6),["cinzapalido"]=Color3.new(0.85,0.85,0.85),["verdemilitarclaro"]=Color3.new(0.5,0.55,0.3),["azulmilitar"]=Color3.new(0.3,0.4,0.5),["marrommilitar"]=Color3.new(0.45,0.4,0.25),["verdemilitar2"]=Color3.new(0.3,0.35,0.2),["areiamilitar"]=Color3.new(0.75,0.7,0.5),["camuflado1"]=Color3.new(0.4,0.45,0.25),["camuflado2"]=Color3.new(0.5,0.45,0.3),["camuflado3"]=Color3.new(0.35,0.4,0.3),["camuflado4"]=Color3.new(0.55,0.5,0.35),["camuflado5"]=Color3.new(0.3,0.35,0.25),["camuflado6"]=Color3.new(0.45,0.42,0.3),["tropical1"]=Color3.new(0.2,0.6,0.5),["tropical2"]=Color3.new(0.9,0.5,0.2),["tropical3"]=Color3.new(0.95,0.85,0.2),["tropical4"]=Color3.new(0.8,0.2,0.3),["tropical5"]=Color3.new(0.3,0.7,0.3),["fogo1"]=Color3.new(1,0.3,0.05),["fogo2"]=Color3.new(1,0.5,0.1),["fogo3"]=Color3.new(0.9,0.2,0.05),["fogo4"]=Color3.new(1,0.7,0.2),["fogo5"]=Color3.new(0.8,0.15,0.05),["gelo1"]=Color3.new(0.7,0.85,1),["gelo2"]=Color3.new(0.85,0.92,1),["gelo3"]=Color3.new(0.5,0.75,0.95),["gelo4"]=Color3.new(0.95,0.98,1),["gelo5"]=Color3.new(0.6,0.8,0.9),["ceu1"]=Color3.new(0.4,0.6,0.95),["ceu2"]=Color3.new(0.5,0.7,1),["ceu3"]=Color3.new(0.3,0.5,0.9),["ceu4"]=Color3.new(0.7,0.8,1),["ceu5"]=Color3.new(0.6,0.75,0.95),["oceano1"]=Color3.new(0.1,0.35,0.6),["oceano2"]=Color3.new(0.05,0.25,0.5),["oceano3"]=Color3.new(0.2,0.45,0.7),["oceano4"]=Color3.new(0.1,0.4,0.65),["oceano5"]=Color3.new(0.15,0.5,0.75),["floresta1"]=Color3.new(0.15,0.35,0.15),["floresta2"]=Color3.new(0.2,0.45,0.2),["floresta3"]=Color3.new(0.1,0.3,0.1),["floresta4"]=Color3.new(0.25,0.4,0.2),["floresta5"]=Color3.new(0.12,0.4,0.15),["deserto1"]=Color3.new(0.85,0.75,0.5),["deserto2"]=Color3.new(0.9,0.8,0.6),["deserto3"]=Color3.new(0.75,0.65,0.4),["deserto4"]=Color3.new(0.95,0.88,0.7),["deserto5"]=Color3.new(0.8,0.7,0.45),["outono1"]=Color3.new(0.85,0.4,0.1),["outono2"]=Color3.new(0.9,0.5,0.15),["outono3"]=Color3.new(0.7,0.3,0.1),["outono4"]=Color3.new(0.95,0.6,0.2),["outono5"]=Color3.new(0.75,0.35,0.15),["primavera1"]=Color3.new(0.6,0.9,0.5),["primavera2"]=Color3.new(0.8,0.95,0.6),["primavera3"]=Color3.new(0.7,0.95,0.7),["primavera4"]=Color3.new(0.9,0.95,0.5),["primavera5"]=Color3.new(0.5,0.85,0.45),["inverno1"]=Color3.new(0.7,0.8,0.9),["inverno2"]=Color3.new(0.6,0.7,0.85),["inverno3"]=Color3.new(0.8,0.85,0.95),["inverno4"]=Color3.new(0.5,0.6,0.75),["inverno5"]=Color3.new(0.75,0.82,0.92),["verao1"]=Color3.new(1,0.85,0.3),["verao2"]=Color3.new(1,0.6,0.2),["verao3"]=Color3.new(1,0.4,0.3),["verao4"]=Color3.new(0.3,0.8,0.9),["verao5"]=Color3.new(1,0.75,0.4),["sangue1"]=Color3.new(0.6,0,0),["sangue2"]=Color3.new(0.5,0,0.05),["sangue3"]=Color3.new(0.7,0.05,0.05),["sangue4"]=Color3.new(0.45,0,0),["sangue5"]=Color3.new(0.65,0.02,0.02),["doce1"]=Color3.new(1,0.6,0.8),["doce2"]=Color3.new(1,0.8,0.6),["doce3"]=Color3.new(0.8,1,0.7),["doce4"]=Color3.new(0.9,0.7,1),["doce5"]=Color3.new(1,0.9,0.5),["metal1"]=Color3.new(0.6,0.6,0.65),["metal2"]=Color3.new(0.5,0.5,0.55),["metal3"]=Color3.new(0.7,0.7,0.72),["metal4"]=Color3.new(0.45,0.45,0.48),["metal5"]=Color3.new(0.55,0.55,0.6),["madeira1"]=Color3.new(0.55,0.35,0.2),["madeira2"]=Color3.new(0.6,0.4,0.25),["madeira3"]=Color3.new(0.5,0.3,0.15),["madeira4"]=Color3.new(0.65,0.45,0.3),["madeira5"]=Color3.new(0.45,0.28,0.15),["pedra1"]=Color3.new(0.55,0.55,0.52),["pedra2"]=Color3.new(0.6,0.6,0.58),["pedra3"]=Color3.new(0.5,0.5,0.48),["pedra4"]=Color3.new(0.65,0.65,0.62),["pedra5"]=Color3.new(0.45,0.45,0.42),["terra1"]=Color3.new(0.45,0.3,0.2),["terra2"]=Color3.new(0.5,0.35,0.25),["terra3"]=Color3.new(0.4,0.28,0.18),["terra4"]=Color3.new(0.55,0.4,0.28),["terra5"]=Color3.new(0.48,0.32,0.22),["agua1"]=Color3.new(0.2,0.5,0.8),["agua2"]=Color3.new(0.3,0.6,0.85),["agua3"]=Color3.new(0.15,0.45,0.75),["agua4"]=Color3.new(0.25,0.55,0.9),["agua5"]=Color3.new(0.35,0.65,0.95),["solar1"]=Color3.new(1,0.8,0.2),["solar2"]=Color3.new(1,0.7,0.1),["solar3"]=Color3.new(1,0.9,0.4),["solar4"]=Color3.new(1,0.85,0.3),["solar5"]=Color3.new(0.95,0.75,0.15),["lunar1"]=Color3.new(0.7,0.75,0.9),["lunar2"]=Color3.new(0.6,0.65,0.85),["lunar3"]=Color3.new(0.8,0.82,0.95),["lunar4"]=Color3.new(0.5,0.55,0.75),["lunar5"]=Color3.new(0.75,0.78,0.92),["sakura"]=Color3.new(1,0.75,0.8),["sakuraescura"]=Color3.new(0.9,0.55,0.65),["sakuraclara"]=Color3.new(1,0.88,0.9),["anime1"]=Color3.new(1,0.4,0.7),["anime2"]=Color3.new(0.4,0.7,1),["anime3"]=Color3.new(0.7,0.4,1),["anime4"]=Color3.new(1,0.7,0.4),["anime5"]=Color3.new(0.4,1,0.7),["cyber1"]=Color3.new(1,0.1,0.8),["cyber2"]=Color3.new(0.1,0.9,1),["cyber3"]=Color3.new(0.8,0.1,1),["cyber4"]=Color3.new(0.1,1,0.5),["cyber5"]=Color3.new(1,0.3,0.1),["vapor1"]=Color3.new(1,0.6,0.9),["vapor2"]=Color3.new(0.6,0.8,1),["vapor3"]=Color3.new(0.9,0.6,1),["vapor4"]=Color3.new(0.6,1,0.9),["vapor5"]=Color3.new(1,0.8,0.6),["retro1"]=Color3.new(0.9,0.5,0.2),["retro2"]=Color3.new(0.5,0.7,0.6),["retro3"]=Color3.new(0.85,0.7,0.3),["retro4"]=Color3.new(0.6,0.4,0.3),["retro5"]=Color3.new(0.75,0.6,0.45),["realista1"]=Color3.new(0.75,0.65,0.55),["realista2"]=Color3.new(0.6,0.55,0.5),["realista3"]=Color3.new(0.85,0.8,0.75),["realista4"]=Color3.new(0.55,0.5,0.45),["realista5"]=Color3.new(0.7,0.65,0.6),["carnaval1"]=Color3.new(1,0.1,0.5),["carnaval2"]=Color3.new(1,0.8,0.1),["carnaval3"]=Color3.new(0.2,0.8,1),["carnaval4"]=Color3.new(0.8,0.2,1),["carnaval5"]=Color3.new(0.1,0.9,0.3),["halloween1"]=Color3.new(1,0.4,0),["halloween2"]=Color3.new(0.5,0.1,0.6),["halloween3"]=Color3.new(0.1,0.05,0.1),["halloween4"]=Color3.new(0.9,0.6,0.1),["halloween5"]=Color3.new(0.4,0.2,0.05),["natal1"]=Color3.new(0.8,0.1,0.1),["natal2"]=Color3.new(0.1,0.5,0.2),["natal3"]=Color3.new(1,0.85,0.3),["natal4"]=Color3.new(1,1,1),["natal5"]=Color3.new(0.7,0.15,0.15),["pascoa1"]=Color3.new(0.8,0.7,0.95),["pascoa2"]=Color3.new(0.7,0.9,0.8),["pascoa3"]=Color3.new(1,0.85,0.9),["pascoa4"]=Color3.new(0.95,0.9,0.7),["pascoa5"]=Color3.new(0.85,0.75,0.95),["festa1"]=Color3.new(1,0.3,0.5),["festa2"]=Color3.new(0.5,0.3,1),["festa3"]=Color3.new(1,0.8,0.2),["festa4"]=Color3.new(0.3,0.8,1),["festa5"]=Color3.new(0.8,1,0.3),["amor1"]=Color3.new(1,0.2,0.4),["amor2"]=Color3.new(1,0.4,0.6),["amor3"]=Color3.new(0.9,0.1,0.3),["amor4"]=Color3.new(1,0.6,0.7),["amor5"]=Color3.new(1,0.3,0.5),["tristeza1"]=Color3.new(0.4,0.5,0.7),["tristeza2"]=Color3.new(0.35,0.4,0.6),["tristeza3"]=Color3.new(0.5,0.55,0.75),["tristeza4"]=Color3.new(0.3,0.35,0.55),["tristeza5"]=Color3.new(0.45,0.5,0.7),["alegria1"]=Color3.new(1,0.9,0.3),["alegria2"]=Color3.new(1,0.7,0.2),["alegria3"]=Color3.new(1,0.85,0.5),["alegria4"]=Color3.new(1,0.95,0.4),["alegria5"]=Color3.new(1,0.75,0.35),["raiva1"]=Color3.new(0.9,0.1,0.1),["raiva2"]=Color3.new(0.7,0.05,0.05),["raiva3"]=Color3.new(1,0.2,0.1),["raiva4"]=Color3.new(0.8,0.15,0.05),["raiva5"]=Color3.new(0.6,0.02,0.02),["calma1"]=Color3.new(0.6,0.85,0.9),["calma2"]=Color3.new(0.7,0.9,0.85),["calma3"]=Color3.new(0.5,0.8,0.95),["calma4"]=Color3.new(0.8,0.92,0.9),["calma5"]=Color3.new(0.65,0.88,0.95),["energia1"]=Color3.new(1,0.5,0.1),["energia2"]=Color3.new(1,0.7,0.05),["energia3"]=Color3.new(1,0.3,0.2),["energia4"]=Color3.new(1,0.6,0.15),["energia5"]=Color3.new(0.9,0.4,0.1),["magia1"]=Color3.new(0.7,0.3,1),["magia2"]=Color3.new(0.5,0.2,0.9),["magia3"]=Color3.new(0.9,0.5,1),["magia4"]=Color3.new(0.6,0.1,0.8),["magia5"]=Color3.new(0.8,0.4,1),["veneno1"]=Color3.new(0.4,0.8,0.1),["veneno2"]=Color3.new(0.3,0.7,0.05),["veneno3"]=Color3.new(0.5,0.9,0.2),["veneno4"]=Color3.new(0.2,0.6,0.1),["veneno5"]=Color3.new(0.6,0.95,0.3),["sangue2"]=Color3.new(0.55,0.02,0.02),["cafe"]=Color3.new(0.35,0.2,0.1),["cafeclaro"]=Color3.new(0.55,0.35,0.2),["cafeescuro"]=Color3.new(0.25,0.15,0.08),["capuccino"]=Color3.new(0.7,0.5,0.35),["latte"]=Color3.new(0.75,0.6,0.45),["mocha"]=Color3.new(0.45,0.3,0.2),["espresso"]=Color3.new(0.2,0.12,0.06),["caramelo2"]=Color3.new(0.8,0.5,0.2),["baunilha"]=Color3.new(0.95,0.9,0.75),["chocolate2"]=Color3.new(0.45,0.25,0.15),["chocolatebranco"]=Color3.new(0.95,0.9,0.8),["chocolatemilk"]=Color3.new(0.6,0.4,0.25),["morango"]=Color3.new(0.9,0.2,0.3),["morango2"]=Color3.new(1,0.3,0.4),["framboesa"]=Color3.new(0.85,0.2,0.4),["framboesa2"]=Color3.new(0.7,0.1,0.3),["amora"]=Color3.new(0.4,0.1,0.3),["amora2"]=Color3.new(0.5,0.15,0.35),["mirtilo"]=Color3.new(0.2,0.2,0.5),["mirtilo2"]=Color3.new(0.3,0.3,0.6),["uva2"]=Color3.new(0.45,0.25,0.55),["uva3"]=Color3.new(0.55,0.35,0.65),["limao2"]=Color3.new(0.8,1,0.1),["limao3"]=Color3.new(0.9,1,0.3),["lima"]=Color3.new(0.6,0.9,0.2),["lima2"]=Color3.new(0.7,0.95,0.3),["laranja2"]=Color3.new(1,0.6,0.1),["tangerina"]=Color3.new(1,0.5,0.1),["mexerica"]=Color3.new(1,0.55,0.15),["pessego2"]=Color3.new(1,0.75,0.6),["nectarina"]=Color3.new(1,0.6,0.4),["ameixa2"]=Color3.new(0.45,0.15,0.35),["ameixa3"]=Color3.new(0.35,0.1,0.3),["cereja"]=Color3.new(0.8,0.05,0.15),["cereja2"]=Color3.new(0.7,0.05,0.1),["melancia"]=Color3.new(0.95,0.3,0.35),["melao"]=Color3.new(0.85,0.9,0.5),["abacaxi"]=Color3.new(1,0.9,0.3),["manga"]=Color3.new(1,0.7,0.3),["mamao"]=Color3.new(1,0.65,0.3),["kiwi"]=Color3.new(0.6,0.8,0.2),["coco"]=Color3.new(0.6,0.45,0.3),["coco2"]=Color3.new(0.5,0.35,0.2),["abacate"]=Color3.new(0.55,0.65,0.3),["tomate"]=Color3.new(0.9,0.3,0.2),["cenoura"]=Color3.new(1,0.6,0.2),["abobora"]=Color3.new(0.9,0.45,0.1),["berinjela2"]=Color3.new(0.3,0.1,0.3),["pimentao"]=Color3.new(0.8,0.1,0.1),["alface"]=Color3.new(0.6,0.9,0.3),["couve"]=Color3.new(0.2,0.5,0.2),["espinafre"]=Color3.new(0.15,0.4,0.15),["brocolis"]=Color3.new(0.2,0.5,0.2),["milho"]=Color3.new(1,0.9,0.3),["trigo"]=Color3.new(0.9,0.8,0.5),["cevada"]=Color3.new(0.85,0.75,0.45),["centeio"]=Color3.new(0.7,0.6,0.4),["aveia"]=Color3.new(0.9,0.85,0.7),["canela"]=Color3.new(0.7,0.45,0.2),["cravo"]=Color3.new(0.5,0.3,0.15),["gengibre"]=Color3.new(0.85,0.7,0.4),["curcuma"]=Color3.new(1,0.8,0.1),["acafrao"]=Color3.new(1,0.7,0.1),["paprica"]=Color3.new(0.9,0.3,0.1),["pimenta"]=Color3.new(0.3,0.2,0.15),["mostarda"]=Color3.new(0.9,0.8,0.2),["ketchup"]=Color3.new(0.8,0.1,0.05),["maionese"]=Color3.new(0.98,0.95,0.85),["manteiga"]=Color3.new(1,0.95,0.7),["queijo"]=Color3.new(1,0.85,0.3),["presunto"]=Color3.new(0.9,0.6,0.6),["bacon"]=Color3.new(0.8,0.4,0.3),["salame"]=Color3.new(0.7,0.2,0.2),["carne"]=Color3.new(0.7,0.3,0.3),["carne2"]=Color3.new(0.6,0.25,0.25),["peixe"]=Color3.new(0.7,0.75,0.8),["camarao"]=Color3.new(1,0.7,0.6),["ovo"]=Color3.new(1,0.95,0.85),["gema"]=Color3.new(1,0.75,0.2),["clara"]=Color3.new(1,0.98,0.9),["leite"]=Color3.new(0.98,0.97,0.95),["mel"]=Color3.new(1,0.75,0.2),["acucar"]=Color3.new(0.98,0.98,0.98),["sal"]=Color3.new(0.95,0.95,0.97),["farinha"]=Color3.new(0.98,0.96,0.9),["arroz"]=Color3.new(0.98,0.97,0.95),["feijao"]=Color3.new(0.35,0.2,0.15),["feijao2"]=Color3.new(0.3,0.15,0.1),["lentilha"]=Color3.new(0.6,0.4,0.25),["grao"]=Color3.new(0.7,0.5,0.3),["soja"]=Color3.new(0.9,0.85,0.6),["noz"]=Color3.new(0.55,0.35,0.2),["amendoa"]=Color3.new(0.85,0.75,0.55),["castanha"]=Color3.new(0.5,0.3,0.15),["pistache"]=Color3.new(0.7,0.85,0.4),["avela"]=Color3.new(0.65,0.45,0.25),["melancia2"]=Color3.new(0.85,0.2,0.3),["papaia"]=Color3.new(1,0.6,0.4),["maracuja"]=Color3.new(1,0.85,0.3),["goiaba"]=Color3.new(1,0.55,0.5),["graviola"]=Color3.new(0.6,0.8,0.5),["acerola"]=Color3.new(0.85,0.1,0.15),["cupuacu"]=Color3.new(0.6,0.5,0.35),["cacau"]=Color3.new(0.4,0.25,0.15),["pitanga"]=Color3.new(0.9,0.15,0.2),["jabuticaba"]=Color3.new(0.25,0.1,0.2),["umbu"]=Color3.new(0.7,0.75,0.3),["caja"]=Color3.new(1,0.85,0.2),["buriti"]=Color3.new(0.9,0.5,0.1),["bacuri"]=Color3.new(0.9,0.8,0.4),["murici"]=Color3.new(0.9,0.75,0.3),["pequi"]=Color3.new(0.8,0.6,0.15),["guarana"]=Color3.new(0.8,0.1,0.1),["acai"]=Color3.new(0.25,0.1,0.3),["acai2"]=Color3.new(0.35,0.15,0.4)
-            }
-            
-            local selectedColor = colorOptions[colorName]
-            if not selectedColor then return end
-            
-            pcall(function()
-                local trafficCones = workspace:WaitForChild("WorkspaceCom"):WaitForChild("001_TrafficCones")
-                for _, prop in ipairs(trafficCones:GetChildren()) do
-                    local changePropColor = prop:FindFirstChild("ChangePropColor")
-                    if changePropColor then
-                        changePropColor:InvokeServer(selectedColor)
-                    end
-                end
-            end)
+  {
+    name = "propcor",
+    usage = ";propcor [cor]",
+    desc = "Aplica cor em todos os seus props",
+    exec = function(args)
+        if not args[1] then return end
+
+        local colorName = args[1]:lower()
+
+        local colorOptions = {
+            ["vermelho"]=Color3.new(1,0,0),["vermelhoescuro"]=Color3.new(0.5,0,0),["vermelhovivo"]=Color3.new(1,0.1,0.1),["vermelhopastel"]=Color3.new(1,0.6,0.6),["vermelhosangue"]=Color3.new(0.6,0,0),["vermelhotijolo"]=Color3.new(0.7,0.25,0.15),["vermelhocereja"]=Color3.new(0.8,0.1,0.2),["vermelhocarmesim"]=Color3.new(0.86,0.08,0.24),["vermelhotomate"]=Color3.new(0.9,0.3,0.2),["vermelhofogo"]=Color3.new(0.9,0.2,0.1),["vermelhorubi"]=Color3.new(0.7,0.05,0.15),["vermelhovinho"]=Color3.new(0.5,0.05,0.1),["vermelhocoral"]=Color3.new(1,0.4,0.35),["vermelhoterra"]=Color3.new(0.6,0.3,0.2),["vermelhoescarlate"]=Color3.new(1,0.2,0.1),["vermelhocrimson"]=Color3.new(0.86,0.08,0.24),["vermelhorosado"]=Color3.new(1,0.3,0.4),["vermelhoclaro"]=Color3.new(1,0.7,0.7),["vermelhomedio"]=Color3.new(0.85,0.2,0.2),["vermelhobrilhante"]=Color3.new(1,0.15,0.15),
+            ["laranja"]=Color3.new(1,0.5,0),["laranjaescuro"]=Color3.new(0.8,0.4,0),["laranjaclaro"]=Color3.new(1,0.7,0.4),["laranjavivo"]=Color3.new(1,0.55,0.1),["laranjaqueimado"]=Color3.new(0.8,0.35,0.1),["laranjapastel"]=Color3.new(1,0.75,0.55),["laranjacenoura"]=Color3.new(1,0.6,0.2),["laranjaabobora"]=Color3.new(0.9,0.45,0.1),["laranjatangerina"]=Color3.new(1,0.55,0.15),["laranjamandarina"]=Color3.new(1,0.6,0.25),["laranjaambar"]=Color3.new(1,0.7,0.1),["laranjapessego"]=Color3.new(1,0.75,0.6),["laranjacoral"]=Color3.new(1,0.6,0.5),["laranjaferrugem"]=Color3.new(0.75,0.35,0.15),["laranjaoutono"]=Color3.new(0.9,0.5,0.2),["laranjabrasa"]=Color3.new(1,0.45,0.05),["laranjabrilhante"]=Color3.new(1,0.6,0.15),["laranjamedio"]=Color3.new(0.95,0.55,0.2),["laranjaacafrao"]=Color3.new(1,0.65,0.25),
+            ["amarelo"]=Color3.new(1,1,0),["amareloescuro"]=Color3.new(0.8,0.8,0),["amareloclaro"]=Color3.new(1,1,0.6),["amarelodourado"]=Color3.new(1,0.85,0.1),["amareloovo"]=Color3.new(1,0.95,0.7),["amareloenxofre"]=Color3.new(0.9,0.9,0.3),["amareloareia"]=Color3.new(0.95,0.85,0.55),["amareloouro"]=Color3.new(1,0.8,0),["amareloourovelho"]=Color3.new(0.85,0.7,0.2),["amareloambar"]=Color3.new(1,0.75,0.2),["amareloacafrao"]=Color3.new(1,0.75,0.3),["amarelomilho"]=Color3.new(1,0.9,0.3),["amareloovoclaro"]=Color3.new(1,0.97,0.8),["amarelo limao"]=Color3.new(0.95,1,0.3),["amarelocanario"]=Color3.new(1,1,0.4),["amareloalface"]=Color3.new(0.95,1,0.6),["amarelopessego"]=Color3.new(1,0.9,0.65),["amarelocreme"]=Color3.new(1,0.95,0.8),["amarelocidra"]=Color3.new(0.95,0.9,0.4),["amarelobanana"]=Color3.new(1,0.9,0.5),["amareloimperial"]=Color3.new(1,0.85,0.2),["amarelopastel"]=Color3.new(1,1,0.7),["amarelobrilhante"]=Color3.new(1,1,0.1),["amarelomedio"]=Color3.new(0.95,0.95,0.2),
+            ["verde"]=Color3.new(0,1,0),["verdeescuro"]=Color3.new(0,0.5,0),["verdeclaro"]=Color3.new(0.6,1,0.6),["verdelima"]=Color3.new(0.5,1,0),["verdeoliva"]=Color3.new(0.5,0.5,0),["verdemusgo"]=Color3.new(0.35,0.45,0.2),["verdeesmeralda"]=Color3.new(0.2,0.8,0.5),["verdemilitar"]=Color3.new(0.35,0.4,0.2),["verdeagua"]=Color3.new(0.5,0.9,0.7),["verdefloresta"]=Color3.new(0.1,0.4,0.1),["verdepastel"]=Color3.new(0.7,1,0.7),["verdebandeira"]=Color3.new(0,0.6,0.3),["verdejade"]=Color3.new(0.3,0.75,0.55),["verdeabacate"]=Color3.new(0.55,0.65,0.3),["verdemar"]=Color3.new(0.1,0.5,0.4),["verdegrama"]=Color3.new(0.3,0.7,0.2),["verdebroto"]=Color3.new(0.6,0.9,0.3),["verdeesmeraldaclaro"]=Color3.new(0.5,1,0.7),["verdeesmeraldaescuro"]=Color3.new(0.1,0.5,0.3),["verdepinheiro"]=Color3.new(0.15,0.35,0.2),["verdehortela"]=Color3.new(0.5,0.9,0.6),["verdekiwi"]=Color3.new(0.6,0.8,0.2),["verdelimaescuro"]=Color3.new(0.3,0.6,0),["verdepistache"]=Color3.new(0.7,0.9,0.5),["verdesalvia"]=Color3.new(0.6,0.7,0.55),["verdeacido"]=Color3.new(0.4,1,0.1),["verdeturquesa"]=Color3.new(0,0.8,0.6),["verdebrilhante"]=Color3.new(0.1,1,0.2),["verdemusgoescuro"]=Color3.new(0.25,0.35,0.15),["verdefolha"]=Color3.new(0.35,0.7,0.15),["verdejadeescuro"]=Color3.new(0.15,0.55,0.4),["verdeaguamarinha"]=Color3.new(0.4,0.85,0.75),["verdeolivaclaro"]=Color3.new(0.65,0.65,0.3),["verdeolivaescuro"]=Color3.new(0.35,0.35,0.1),["verdeflorestaescuro"]=Color3.new(0.05,0.25,0.05),["verdegramaescuro"]=Color3.new(0.2,0.55,0.15),["verdegramaclaro"]=Color3.new(0.5,0.85,0.35),["verdeacidoescuro"]=Color3.new(0.3,0.7,0.05),["verdetoxic"]=Color3.new(0.3,1,0.2),["verdementa"]=Color3.new(0.6,1,0.75),["verdeabacateescuro"]=Color3.new(0.4,0.5,0.2),["verdepistacheescuro"]=Color3.new(0.55,0.7,0.35),
+            ["ciano"]=Color3.new(0,1,1),["turquesa"]=Color3.new(0,1,0.5),["turquesaescuro"]=Color3.new(0,0.6,0.3),["cianoescuro"]=Color3.new(0,0.5,0.5),["cianoclaro"]=Color3.new(0.6,1,1),["azulpetroleo"]=Color3.new(0.1,0.4,0.45),["aquamarine"]=Color3.new(0.5,1,0.85),["aquamarineescuro"]=Color3.new(0.2,0.7,0.6),["turquesaclaro"]=Color3.new(0.5,1,0.85),["turquesavivo"]=Color3.new(0,0.9,0.7),["turquesapastel"]=Color3.new(0.7,1,0.9),["cianoagua"]=Color3.new(0.3,0.9,0.9),["azulciano"]=Color3.new(0.2,0.8,1),["azulcaribe"]=Color3.new(0,0.7,0.8),["azulpiscina"]=Color3.new(0.3,0.85,0.9),["verdeaguaescuro"]=Color3.new(0.1,0.5,0.45),["verdeaguaclaro"]=Color3.new(0.7,1,0.9),["cianobrilhante"]=Color3.new(0.3,1,1),["cianopastel"]=Color3.new(0.7,1,1),["turquesamedio"]=Color3.new(0,0.8,0.6),["turquesaescuro2"]=Color3.new(0,0.5,0.4),["azulcaribeclaro"]=Color3.new(0.5,0.9,0.95),["azulpiscinaescuro"]=Color3.new(0.1,0.6,0.7),["cianoeletrico"]=Color3.new(0.1,1,1),["cianoaguaescuro"]=Color3.new(0.2,0.7,0.7),
+            ["azul"]=Color3.new(0,0,1),["azulescuro"]=Color3.new(0,0,0.5),["azulclaro"]=Color3.new(0.5,0.7,1),["azulmarinho"]=Color3.new(0,0,0.3),["azulceleste"]=Color3.new(0.5,0.8,1),["azulroyal"]=Color3.new(0.25,0.4,0.9),["azulaco"]=Color3.new(0.4,0.5,0.6),["azulcobalto"]=Color3.new(0,0.3,0.7),["azulpastel"]=Color3.new(0.7,0.8,1),["azulgelo"]=Color3.new(0.85,0.95,1),["azulindigo"]=Color3.new(0.3,0,0.5),["azulceu"]=Color3.new(0.4,0.65,1),["azulbebe"]=Color3.new(0.8,0.9,1),["azulardosia"]=Color3.new(0.4,0.5,0.6),["azulaco2"]=Color3.new(0.3,0.4,0.55),["azulcobaltoescuro"]=Color3.new(0,0.2,0.5),["azulroyalescuro"]=Color3.new(0.15,0.25,0.7),["azulmarinoclaro"]=Color3.new(0.2,0.3,0.6),["azuldenim"]=Color3.new(0.2,0.4,0.7),["azulsafira"]=Color3.new(0.1,0.3,0.8),["azulturquesa"]=Color3.new(0.1,0.6,0.9),["azulvivo"]=Color3.new(0.1,0.4,1),["azulbrilhante"]=Color3.new(0.2,0.5,1),["azulprofundo"]=Color3.new(0,0.1,0.4),["azulmeianoite"]=Color3.new(0.1,0.1,0.3),["azuleletrico"]=Color3.new(0.2,0.4,1),["azulserenidade"]=Color3.new(0.6,0.75,0.9),["azulcristal"]=Color3.new(0.6,0.85,1),["azulgaudio"]=Color3.new(0.3,0.6,0.9),["azulescoces"]=Color3.new(0,0.2,0.3),["azulaqueo"]=Color3.new(0.35,0.6,0.85),["azulnevoa"]=Color3.new(0.7,0.8,0.9),["azulreal"]=Color3.new(0.2,0.3,0.8),["azulimperial"]=Color3.new(0.1,0.2,0.6),["azulanil"]=Color3.new(0.1,0.05,0.5),["azulultramar"]=Color3.new(0.1,0.2,0.9),["azulprussiano"]=Color3.new(0.05,0.25,0.4),["azulceruleo"]=Color3.new(0.1,0.5,0.85),["azulzinco"]=Color3.new(0.4,0.6,0.75),["azulacoestave"]=Color3.new(0.25,0.35,0.5),["azulardosiaescuro"]=Color3.new(0.25,0.35,0.45),["azulardosiaclaro"]=Color3.new(0.6,0.7,0.8),["azulbebe2"]=Color3.new(0.7,0.85,1),
+            ["roxo"]=Color3.new(0.5,0,1),["roxoescuro"]=Color3.new(0.3,0,0.6),["roxoclaro"]=Color3.new(0.7,0.5,1),["violeta"]=Color3.new(0.5,0.3,0.8),["lilas"]=Color3.new(0.8,0.6,1),["lavanda"]=Color3.new(0.75,0.5,1),["ameixa"]=Color3.new(0.4,0.1,0.4),["berinjela"]=Color3.new(0.3,0.1,0.25),["roxopastel"]=Color3.new(0.8,0.7,1),["roxovivo"]=Color3.new(0.6,0.1,1),["roxobrilhante"]=Color3.new(0.7,0.2,1),["roxoprofundo"]=Color3.new(0.25,0,0.45),["violetaescuro"]=Color3.new(0.3,0.1,0.5),["violetaclaro"]=Color3.new(0.7,0.5,0.9),["lilasclaro"]=Color3.new(0.9,0.8,1),["lilasmedio"]=Color3.new(0.75,0.6,0.95),["ameixaclaro"]=Color3.new(0.6,0.3,0.6),["ameixaescuro"]=Color3.new(0.25,0.05,0.25),["berinjelaescuro"]=Color3.new(0.2,0.05,0.15),["uva"]=Color3.new(0.4,0.2,0.6),["uvaclara"]=Color3.new(0.6,0.4,0.8),["uvinha"]=Color3.new(0.3,0.1,0.4),["indigo"]=Color3.new(0.3,0,0.6),["indigoclaro"]=Color3.new(0.5,0.2,0.8),["magentaescuro"]=Color3.new(0.6,0,0.6),["magenta"]=Color3.new(1,0,1),["magentaclaro"]=Color3.new(1,0.5,1),["magentapastel"]=Color3.new(1,0.7,1),["magentavivo"]=Color3.new(1,0,0.8),["magentabrilhante"]=Color3.new(1,0.2,1),["magentaprofundo"]=Color3.new(0.5,0,0.5),["fucsia"]=Color3.new(1,0,0.5),["fucsiaescuro"]=Color3.new(0.7,0,0.35),["fucsiaclaro"]=Color3.new(1,0.5,0.75),["orquidea"]=Color3.new(0.85,0.4,0.75),["orquideaescura"]=Color3.new(0.6,0.2,0.5),["orquideaclara"]=Color3.new(1,0.7,0.9),
+            ["rosa"]=Color3.new(1,0.5,0.75),["rosaescuro"]=Color3.new(0.8,0.3,0.5),["rosaclaro"]=Color3.new(1,0.75,0.85),["rosachoque"]=Color3.new(1,0.1,0.5),["rosaantigo"]=Color3.new(0.9,0.6,0.7),["rosavivo"]=Color3.new(1,0.2,0.6),["rosabebe"]=Color3.new(1,0.85,0.9),["rosapastel"]=Color3.new(1,0.8,0.9),["rosabrilhante"]=Color3.new(1,0.4,0.7),["rosaprofundo"]=Color3.new(0.7,0.15,0.4),["rosamedio"]=Color3.new(0.95,0.55,0.75),["rosacoral"]=Color3.new(1,0.55,0.6),["rosasalmao"]=Color3.new(1,0.6,0.65),["rosaframboesa"]=Color3.new(0.9,0.3,0.5),["rosamorango"]=Color3.new(1,0.4,0.5),["rosaflor"]=Color3.new(1,0.6,0.8),["rosapessego"]=Color3.new(1,0.75,0.7),["rosachampanhe"]=Color3.new(0.95,0.8,0.75),
+            ["marrom"]=Color3.new(0.5,0.25,0),["marromescuro"]=Color3.new(0.3,0.15,0),["marromclaro"]=Color3.new(0.7,0.5,0.3),["chocolate"]=Color3.new(0.4,0.2,0.1),["bege"]=Color3.new(0.9,0.85,0.7),["areia"]=Color3.new(0.85,0.75,0.55),["caramelo"]=Color3.new(0.75,0.45,0.15),["caqui"]=Color3.new(0.6,0.55,0.35),["marromcafe"]=Color3.new(0.35,0.2,0.1),["marromtabaco"]=Color3.new(0.5,0.35,0.2),["marromcastanho"]=Color3.new(0.45,0.25,0.1),["marromavela"]=Color3.new(0.55,0.35,0.2),["marromcanela"]=Color3.new(0.6,0.4,0.2),["marromdourado"]=Color3.new(0.7,0.5,0.2),["marromoliva"]=Color3.new(0.45,0.4,0.2),["marromareia"]=Color3.new(0.75,0.65,0.45),["marrombege"]=Color3.new(0.8,0.7,0.55),["marromterracota"]=Color3.new(0.7,0.4,0.25),["marromtelha"]=Color3.new(0.65,0.3,0.2),["marromtijolo"]=Color3.new(0.6,0.25,0.15),["marrombarro"]=Color3.new(0.55,0.35,0.2),["marromsiena"]=Color3.new(0.6,0.3,0.15),["marromcobre"]=Color3.new(0.7,0.45,0.25),["marrombronze"]=Color3.new(0.6,0.4,0.2),["marrombaunilha"]=Color3.new(0.85,0.75,0.55),["marromcacau"]=Color3.new(0.4,0.25,0.15),["marromcanelaescuro"]=Color3.new(0.45,0.25,0.1),["marromamendoa"]=Color3.new(0.7,0.55,0.35),["marromavelaclaro"]=Color3.new(0.7,0.55,0.4),["marromcastanha"]=Color3.new(0.5,0.3,0.15),["marromavelabrilhante"]=Color3.new(0.65,0.45,0.25),
+            ["cinza"]=Color3.new(0.5,0.5,0.5),["cinzaescuro"]=Color3.new(0.3,0.3,0.3),["cinzaclaro"]=Color3.new(0.75,0.75,0.75),["grafite"]=Color3.new(0.25,0.25,0.25),["prata"]=Color3.new(0.75,0.75,0.75),["chumbo"]=Color3.new(0.4,0.4,0.45),["branco"]=Color3.new(1,1,1),["brancofumaca"]=Color3.new(0.95,0.95,0.95),["creme"]=Color3.new(0.95,0.9,0.8),["marfim"]=Color3.new(1,0.95,0.85),["preto"]=Color3.new(0,0,0),["pretoclaro"]=Color3.new(0.15,0.15,0.15),["cinzamedio"]=Color3.new(0.6,0.6,0.6),["cinzaardosia"]=Color3.new(0.45,0.5,0.55),["cinzaardosiaclaro"]=Color3.new(0.7,0.75,0.8),["cinzaardosiaescuro"]=Color3.new(0.25,0.3,0.35),["cinzaquente"]=Color3.new(0.6,0.55,0.5),["cinzafrio"]=Color3.new(0.5,0.55,0.6),["cinzaaco"]=Color3.new(0.55,0.6,0.65),["cinzaferro"]=Color3.new(0.45,0.45,0.5),["cinzaplatinado"]=Color3.new(0.8,0.8,0.85),["cinzaniquel"]=Color3.new(0.55,0.55,0.58),["cinzachumbo"]=Color3.new(0.35,0.35,0.4),["cinzaestanho"]=Color3.new(0.65,0.65,0.7),["cinzaperola"]=Color3.new(0.9,0.9,0.92),["cinzafumaca"]=Color3.new(0.4,0.4,0.42),["cinzaasfalto"]=Color3.new(0.3,0.3,0.32),["cinzapedra"]=Color3.new(0.55,0.55,0.52),["cinzaargila"]=Color3.new(0.65,0.6,0.55),["cinzaareia"]=Color3.new(0.8,0.78,0.72),["cinzabranco"]=Color3.new(0.92,0.92,0.92),["cinzaclaro2"]=Color3.new(0.85,0.85,0.85),["cinzaescuro2"]=Color3.new(0.2,0.2,0.2),["cinzapreto"]=Color3.new(0.1,0.1,0.1),["cinzaprofundo"]=Color3.new(0.05,0.05,0.05),["cinzaardosiamedio"]=Color3.new(0.5,0.55,0.6),["cinzaquenteclaro"]=Color3.new(0.75,0.7,0.65),["cinzafrioclaro"]=Color3.new(0.65,0.7,0.75),
+            ["ouro"]=Color3.new(1,0.75,0),["ourovelho"]=Color3.new(0.7,0.55,0.15),["bronze"]=Color3.new(0.8,0.5,0.2),["cobre"]=Color3.new(0.7,0.4,0.2),["ferro"]=Color3.new(0.5,0.5,0.52),["ourovivo"]=Color3.new(1,0.8,0.1),["ouroescuro"]=Color3.new(0.6,0.45,0.05),["ouroclaro"]=Color3.new(1,0.85,0.4),["ouropalido"]=Color3.new(0.95,0.85,0.55),["ourovelho2"]=Color3.new(0.65,0.5,0.15),["ouroantigo"]=Color3.new(0.75,0.6,0.25),["ourobranco"]=Color3.new(0.95,0.9,0.75),["ouroboreal"]=Color3.new(0.95,0.85,0.6),["ourocitrino"]=Color3.new(1,0.85,0.3),["ouroamarelo"]=Color3.new(1,0.82,0.2),["ourobronzeado"]=Color3.new(0.85,0.65,0.25),["ouroavermelhado"]=Color3.new(0.9,0.65,0.2),["ouropolido"]=Color3.new(1,0.9,0.5),["ourofosco"]=Color3.new(0.7,0.6,0.3),["ouroenvelhecido"]=Color3.new(0.6,0.5,0.2),["ouroqueimado"]=Color3.new(0.8,0.6,0.15),["ouromate"]=Color3.new(0.75,0.65,0.35),["bronzevivo"]=Color3.new(0.85,0.55,0.25),["bronzeescuro"]=Color3.new(0.55,0.35,0.15),["bronzeclaro"]=Color3.new(0.9,0.65,0.35),["bronzeantigo"]=Color3.new(0.6,0.45,0.25),["bronzeenvelhecido"]=Color3.new(0.5,0.4,0.2),["bronzebrilhante"]=Color3.new(0.9,0.6,0.3),["bronzefosco"]=Color3.new(0.65,0.45,0.25),["cobrevivo"]=Color3.new(0.8,0.45,0.25),["cobreclaro"]=Color3.new(0.9,0.6,0.4),["cobrevelho"]=Color3.new(0.6,0.35,0.2),["cobrebrilhante"]=Color3.new(0.85,0.5,0.3),["cobreenvelhecido"]=Color3.new(0.5,0.3,0.15),["cobrepolido"]=Color3.new(0.8,0.55,0.35),["cobrequeimado"]=Color3.new(0.7,0.35,0.15),["cobremate"]=Color3.new(0.65,0.4,0.25),["prataviva"]=Color3.new(0.85,0.85,0.85),["prataescura"]=Color3.new(0.6,0.6,0.6),["prataclara"]=Color3.new(0.9,0.9,0.9),["prataantiga"]=Color3.new(0.7,0.7,0.72),["pratabrilhante"]=Color3.new(0.95,0.95,0.95),["pratafosca"]=Color3.new(0.7,0.7,0.7),["pratapolida"]=Color3.new(0.88,0.88,0.9),["pratamercúrio"]=Color3.new(0.8,0.8,0.82),
+            ["salmao"]=Color3.new(1,0.5,0.5),["pessego"]=Color3.new(1,0.8,0.65),["coral"]=Color3.new(1,0.5,0.4),["menta"]=Color3.new(0.7,1,0.85),["lavandapastel"]=Color3.new(0.85,0.8,1),["azulbebe2"]=Color3.new(0.8,0.9,1),["rosabebe2"]=Color3.new(1,0.85,0.9),["salmãoescuro"]=Color3.new(0.8,0.35,0.35),["salmãoclaro"]=Color3.new(1,0.7,0.7),["salmãovivo"]=Color3.new(1,0.4,0.4),["pessegoescuro"]=Color3.new(0.85,0.6,0.45),["pessegoclaro"]=Color3.new(1,0.85,0.75),["pessegovivo"]=Color3.new(1,0.7,0.55),["coralvivo"]=Color3.new(1,0.4,0.3),["coralclaro"]=Color3.new(1,0.65,0.55),["coralescuro"]=Color3.new(0.8,0.3,0.25),["mentavivo"]=Color3.new(0.5,1,0.75),["mentaescura"]=Color3.new(0.4,0.8,0.65),["mentaclara"]=Color3.new(0.85,1,0.92),["lavandavivo"]=Color3.new(0.7,0.55,1),["lavandaescura"]=Color3.new(0.5,0.35,0.75),["lavandaclara"]=Color3.new(0.9,0.85,1),["begeclaro"]=Color3.new(0.95,0.92,0.82),["begeescuro"]=Color3.new(0.75,0.68,0.5),["begevivo"]=Color3.new(0.95,0.88,0.65),["cremeescuro"]=Color3.new(0.8,0.72,0.55),["cremeclaro"]=Color3.new(1,0.98,0.92),["marfimescuro"]=Color3.new(0.85,0.78,0.65),["marfimclaro"]=Color3.new(1,0.98,0.92),["areiaescura"]=Color3.new(0.7,0.6,0.4),["areiaclara"]=Color3.new(0.92,0.85,0.7),["areiaviva"]=Color3.new(0.9,0.8,0.55),["caquiescuro"]=Color3.new(0.45,0.42,0.25),["caquiclaro"]=Color3.new(0.75,0.7,0.5),["carameloescuro"]=Color3.new(0.6,0.35,0.1),["carameloclaro"]=Color3.new(0.85,0.6,0.3),["caramelovivo"]=Color3.new(0.85,0.5,0.15),
+            ["esmeralda"]=Color3.new(0.2,0.8,0.5),["esmeraldaclara"]=Color3.new(0.5,1,0.7),["esmeraldaescura"]=Color3.new(0.1,0.5,0.3),["esmeraldaviva"]=Color3.new(0.1,0.9,0.55),["turmalina"]=Color3.new(0.4,0.8,0.6),["turmalinaescura"]=Color3.new(0.25,0.55,0.4),["turmalinaviva"]=Color3.new(0.3,0.9,0.65),["safira"]=Color3.new(0.1,0.3,0.8),["safiraclara"]=Color3.new(0.4,0.6,1),["safiraescura"]=Color3.new(0.05,0.15,0.5),["rubi"]=Color3.new(0.7,0.05,0.15),["rubiclaro"]=Color3.new(0.95,0.3,0.4),["rubiescuro"]=Color3.new(0.5,0.02,0.1),["rubivivo"]=Color3.new(0.9,0.1,0.25),["ametista"]=Color3.new(0.6,0.3,0.85),["ametistaclara"]=Color3.new(0.8,0.6,1),["ametistaescura"]=Color3.new(0.4,0.15,0.6),["topazio"]=Color3.new(1,0.75,0.3),["topazioclaro"]=Color3.new(1,0.88,0.6),["topazioescuro"]=Color3.new(0.8,0.55,0.15),["opala"]=Color3.new(0.9,0.92,0.95),["opalaescura"]=Color3.new(0.6,0.62,0.7),["opalarosa"]=Color3.new(1,0.85,0.9),["opalaazul"]=Color3.new(0.85,0.9,1),["jade"]=Color3.new(0.3,0.75,0.55),["jadeclaro"]=Color3.new(0.6,0.9,0.75),["jadeescuro"]=Color3.new(0.15,0.5,0.35),["jadevivo"]=Color3.new(0.2,0.85,0.6),["cristal"]=Color3.new(0.9,0.95,1),["cristalescuro"]=Color3.new(0.65,0.75,0.85),["cristalvivo"]=Color3.new(0.8,0.92,1),
+            ["neonvermelho"]=Color3.new(1,0.1,0.1),["neonlaranja"]=Color3.new(1,0.5,0),["neonamarelo"]=Color3.new(1,1,0.1),["neonverde"]=Color3.new(0.1,1,0.1),["neonciano"]=Color3.new(0.1,1,1),["neonazul"]=Color3.new(0.1,0.3,1),["neonroxo"]=Color3.new(0.7,0.1,1),["neonrosa"]=Color3.new(1,0.1,0.7),["neonmagenta"]=Color3.new(1,0.1,1),["neonlima"]=Color3.new(0.7,1,0.1),["neonturquesa"]=Color3.new(0.1,1,0.8),["neonsalmao"]=Color3.new(1,0.4,0.3),["neonvioleta"]=Color3.new(0.6,0.2,1),["neonfucsia"]=Color3.new(1,0.1,0.6),["pastelvermelho"]=Color3.new(1,0.7,0.7),["pastellaranja"]=Color3.new(1,0.8,0.65),["pastelamarelo"]=Color3.new(1,1,0.7),["pastelverde"]=Color3.new(0.7,1,0.7),["pastelciano"]=Color3.new(0.7,1,1),["pastelazul"]=Color3.new(0.7,0.8,1),["pastelroxo"]=Color3.new(0.8,0.7,1),["pastelrosa"]=Color3.new(1,0.75,0.85),["pastelmagenta"]=Color3.new(1,0.7,1),["pastellima"]=Color3.new(0.85,1,0.6),["pastelturquesa"]=Color3.new(0.7,1,0.9),["pastelsalmao"]=Color3.new(1,0.65,0.6),["pastelvioleta"]=Color3.new(0.75,0.6,1),["pastelcoral"]=Color3.new(1,0.7,0.65),
+            ["escurovermelho"]=Color3.new(0.35,0,0),["escuroazul"]=Color3.new(0,0,0.35),["escuroverde"]=Color3.new(0,0.35,0),["escuroamarelo"]=Color3.new(0.5,0.5,0),["escurociano"]=Color3.new(0,0.35,0.35),["escurolaranja"]=Color3.new(0.6,0.3,0),["escuroroxo"]=Color3.new(0.25,0,0.5),["escurorosa"]=Color3.new(0.6,0.2,0.35),["escuroverde2"]=Color3.new(0,0.3,0.15),["escuroazul2"]=Color3.new(0.1,0.1,0.3),["escurocobre"]=Color3.new(0.4,0.2,0.1),["escuroprata"]=Color3.new(0.45,0.45,0.45),["escurodourado"]=Color3.new(0.5,0.4,0.1),["claroazul"]=Color3.new(0.75,0.85,1),["claroamarelo"]=Color3.new(1,1,0.85),["clarovermelho"]=Color3.new(1,0.85,0.85),["claroazulbebe"]=Color3.new(0.85,0.95,1),["cianoescuro2"]=Color3.new(0,0.3,0.4),["rosapale"]=Color3.new(1,0.8,0.85),["azulpale"]=Color3.new(0.8,0.85,1),["verdepale"]=Color3.new(0.85,1,0.85),["amarelopale"]=Color3.new(1,1,0.85),["laranjapale"]=Color3.new(1,0.9,0.8),["roxopale"]=Color3.new(0.9,0.85,1),["vermelhopale"]=Color3.new(1,0.85,0.85),["marromclaríssimo"]=Color3.new(0.85,0.75,0.6),["cinzapalido"]=Color3.new(0.85,0.85,0.85),
+            ["verdemilitarclaro"]=Color3.new(0.5,0.55,0.3),["azulmilitar"]=Color3.new(0.3,0.4,0.5),["marrommilitar"]=Color3.new(0.45,0.4,0.25),["verdemilitar2"]=Color3.new(0.3,0.35,0.2),["areiamilitar"]=Color3.new(0.75,0.7,0.5),["camuflado1"]=Color3.new(0.4,0.45,0.25),["camuflado2"]=Color3.new(0.5,0.45,0.3),["camuflado3"]=Color3.new(0.35,0.4,0.3),["camuflado4"]=Color3.new(0.55,0.5,0.35),["camuflado5"]=Color3.new(0.3,0.35,0.25),["camuflado6"]=Color3.new(0.45,0.42,0.3),["tropical1"]=Color3.new(0.2,0.6,0.5),["tropical2"]=Color3.new(0.9,0.5,0.2),["tropical3"]=Color3.new(0.95,0.85,0.2),["tropical4"]=Color3.new(0.8,0.2,0.3),["tropical5"]=Color3.new(0.3,0.7,0.3),["fogo1"]=Color3.new(1,0.3,0.05),["fogo2"]=Color3.new(1,0.5,0.1),["fogo3"]=Color3.new(0.9,0.2,0.05),["fogo4"]=Color3.new(1,0.7,0.2),["fogo5"]=Color3.new(0.8,0.15,0.05),["gelo1"]=Color3.new(0.7,0.85,1),["gelo2"]=Color3.new(0.85,0.92,1),["gelo3"]=Color3.new(0.5,0.75,0.95),["gelo4"]=Color3.new(0.95,0.98,1),["gelo5"]=Color3.new(0.6,0.8,0.9),["ceu1"]=Color3.new(0.4,0.6,0.95),["ceu2"]=Color3.new(0.5,0.7,1),["ceu3"]=Color3.new(0.3,0.5,0.9),["ceu4"]=Color3.new(0.7,0.8,1),["ceu5"]=Color3.new(0.6,0.75,0.95),["oceano1"]=Color3.new(0.1,0.35,0.6),["oceano2"]=Color3.new(0.05,0.25,0.5),["oceano3"]=Color3.new(0.2,0.45,0.7),["oceano4"]=Color3.new(0.1,0.4,0.65),["oceano5"]=Color3.new(0.15,0.5,0.75),["floresta1"]=Color3.new(0.15,0.35,0.15),["floresta2"]=Color3.new(0.2,0.45,0.2),["floresta3"]=Color3.new(0.1,0.3,0.1),["floresta4"]=Color3.new(0.25,0.4,0.2),["floresta5"]=Color3.new(0.12,0.4,0.15),["deserto1"]=Color3.new(0.85,0.75,0.5),["deserto2"]=Color3.new(0.9,0.8,0.6),["deserto3"]=Color3.new(0.75,0.65,0.4),["deserto4"]=Color3.new(0.95,0.88,0.7),["deserto5"]=Color3.new(0.8,0.7,0.45),["outono1"]=Color3.new(0.85,0.4,0.1),["outono2"]=Color3.new(0.9,0.5,0.15),["outono3"]=Color3.new(0.7,0.3,0.1),["outono4"]=Color3.new(0.95,0.6,0.2),["outono5"]=Color3.new(0.75,0.35,0.15),["primavera1"]=Color3.new(0.6,0.9,0.5),["primavera2"]=Color3.new(0.8,0.95,0.6),["primavera3"]=Color3.new(0.7,0.95,0.7),["primavera4"]=Color3.new(0.9,0.95,0.5),["primavera5"]=Color3.new(0.5,0.85,0.45),["inverno1"]=Color3.new(0.7,0.8,0.9),["inverno2"]=Color3.new(0.6,0.7,0.85),["inverno3"]=Color3.new(0.8,0.85,0.95),["inverno4"]=Color3.new(0.5,0.6,0.75),["inverno5"]=Color3.new(0.75,0.82,0.92),["verao1"]=Color3.new(1,0.85,0.3),["verao2"]=Color3.new(1,0.6,0.2),["verao3"]=Color3.new(1,0.4,0.3),["verao4"]=Color3.new(0.3,0.8,0.9),["verao5"]=Color3.new(1,0.75,0.4),
+            ["sangue1"]=Color3.new(0.6,0,0),["sangue2"]=Color3.new(0.5,0,0.05),["sangue3"]=Color3.new(0.7,0.05,0.05),["sangue4"]=Color3.new(0.45,0,0),["sangue5"]=Color3.new(0.65,0.02,0.02),["doce1"]=Color3.new(1,0.6,0.8),["doce2"]=Color3.new(1,0.8,0.6),["doce3"]=Color3.new(0.8,1,0.7),["doce4"]=Color3.new(0.9,0.7,1),["doce5"]=Color3.new(1,0.9,0.5),["metal1"]=Color3.new(0.6,0.6,0.65),["metal2"]=Color3.new(0.5,0.5,0.55),["metal3"]=Color3.new(0.7,0.7,0.72),["metal4"]=Color3.new(0.45,0.45,0.48),["metal5"]=Color3.new(0.55,0.55,0.6),["madeira1"]=Color3.new(0.55,0.35,0.2),["madeira2"]=Color3.new(0.6,0.4,0.25),["madeira3"]=Color3.new(0.5,0.3,0.15),["madeira4"]=Color3.new(0.65,0.45,0.3),["madeira5"]=Color3.new(0.45,0.28,0.15),["pedra1"]=Color3.new(0.55,0.55,0.52),["pedra2"]=Color3.new(0.6,0.6,0.58),["pedra3"]=Color3.new(0.5,0.5,0.48),["pedra4"]=Color3.new(0.65,0.65,0.62),["pedra5"]=Color3.new(0.45,0.45,0.42),["terra1"]=Color3.new(0.45,0.3,0.2),["terra2"]=Color3.new(0.5,0.35,0.25),["terra3"]=Color3.new(0.4,0.28,0.18),["terra4"]=Color3.new(0.55,0.4,0.28),["terra5"]=Color3.new(0.48,0.32,0.22),["agua1"]=Color3.new(0.2,0.5,0.8),["agua2"]=Color3.new(0.3,0.6,0.85),["agua3"]=Color3.new(0.15,0.45,0.75),["agua4"]=Color3.new(0.25,0.55,0.9),["agua5"]=Color3.new(0.35,0.65,0.95),["solar1"]=Color3.new(1,0.8,0.2),["solar2"]=Color3.new(1,0.7,0.1),["solar3"]=Color3.new(1,0.9,0.4),["solar4"]=Color3.new(1,0.85,0.3),["solar5"]=Color3.new(0.95,0.75,0.15),["lunar1"]=Color3.new(0.7,0.75,0.9),["lunar2"]=Color3.new(0.6,0.65,0.85),["lunar3"]=Color3.new(0.8,0.82,0.95),["lunar4"]=Color3.new(0.5,0.55,0.75),["lunar5"]=Color3.new(0.75,0.78,0.92),
+            ["sakura"]=Color3.new(1,0.75,0.8),["sakuraescura"]=Color3.new(0.9,0.55,0.65),["sakuraclara"]=Color3.new(1,0.88,0.9),["anime1"]=Color3.new(1,0.4,0.7),["anime2"]=Color3.new(0.4,0.7,1),["anime3"]=Color3.new(0.7,0.4,1),["anime4"]=Color3.new(1,0.7,0.4),["anime5"]=Color3.new(0.4,1,0.7),["cyber1"]=Color3.new(1,0.1,0.8),["cyber2"]=Color3.new(0.1,0.9,1),["cyber3"]=Color3.new(0.8,0.1,1),["cyber4"]=Color3.new(0.1,1,0.5),["cyber5"]=Color3.new(1,0.3,0.1),["vapor1"]=Color3.new(1,0.6,0.9),["vapor2"]=Color3.new(0.6,0.8,1),["vapor3"]=Color3.new(0.9,0.6,1),["vapor4"]=Color3.new(0.6,1,0.9),["vapor5"]=Color3.new(1,0.8,0.6),["retro1"]=Color3.new(0.9,0.5,0.2),["retro2"]=Color3.new(0.5,0.7,0.6),["retro3"]=Color3.new(0.85,0.7,0.3),["retro4"]=Color3.new(0.6,0.4,0.3),["retro5"]=Color3.new(0.75,0.6,0.45),["realista1"]=Color3.new(0.75,0.65,0.55),["realista2"]=Color3.new(0.6,0.55,0.5),["realista3"]=Color3.new(0.85,0.8,0.75),["realista4"]=Color3.new(0.55,0.5,0.45),["realista5"]=Color3.new(0.7,0.65,0.6),["carnaval1"]=Color3.new(1,0.1,0.5),["carnaval2"]=Color3.new(1,0.8,0.1),["carnaval3"]=Color3.new(0.2,0.8,1),["carnaval4"]=Color3.new(0.8,0.2,1),["carnaval5"]=Color3.new(0.1,0.9,0.3),["halloween1"]=Color3.new(1,0.4,0),["halloween2"]=Color3.new(0.5,0.1,0.6),["halloween3"]=Color3.new(0.1,0.05,0.1),["halloween4"]=Color3.new(0.9,0.6,0.1),["halloween5"]=Color3.new(0.4,0.2,0.05),["natal1"]=Color3.new(0.8,0.1,0.1),["natal2"]=Color3.new(0.1,0.5,0.2),["natal3"]=Color3.new(1,0.85,0.3),["natal4"]=Color3.new(1,1,1),["natal5"]=Color3.new(0.7,0.15,0.15),["pascoa1"]=Color3.new(0.8,0.7,0.95),["pascoa2"]=Color3.new(0.7,0.9,0.8),["pascoa3"]=Color3.new(1,0.85,0.9),["pascoa4"]=Color3.new(0.95,0.9,0.7),["pascoa5"]=Color3.new(0.85,0.75,0.95),["festa1"]=Color3.new(1,0.3,0.5),["festa2"]=Color3.new(0.5,0.3,1),["festa3"]=Color3.new(1,0.8,0.2),["festa4"]=Color3.new(0.3,0.8,1),["festa5"]=Color3.new(0.8,1,0.3),["amor1"]=Color3.new(1,0.2,0.4),["amor2"]=Color3.new(1,0.4,0.6),["amor3"]=Color3.new(0.9,0.1,0.3),["amor4"]=Color3.new(1,0.6,0.7),["amor5"]=Color3.new(1,0.3,0.5),["tristeza1"]=Color3.new(0.4,0.5,0.7),["tristeza2"]=Color3.new(0.35,0.4,0.6),["tristeza3"]=Color3.new(0.5,0.55,0.75),["tristeza4"]=Color3.new(0.3,0.35,0.55),["tristeza5"]=Color3.new(0.45,0.5,0.7),["alegria1"]=Color3.new(1,0.9,0.3),["alegria2"]=Color3.new(1,0.7,0.2),["alegria3"]=Color3.new(1,0.85,0.5),["alegria4"]=Color3.new(1,0.95,0.4),["alegria5"]=Color3.new(1,0.75,0.35),["raiva1"]=Color3.new(0.9,0.1,0.1),["raiva2"]=Color3.new(0.7,0.05,0.05),["raiva3"]=Color3.new(1,0.2,0.1),["raiva4"]=Color3.new(0.8,0.15,0.05),["raiva5"]=Color3.new(0.6,0.02,0.02),["calma1"]=Color3.new(0.6,0.85,0.9),["calma2"]=Color3.new(0.7,0.9,0.85),["calma3"]=Color3.new(0.5,0.8,0.95),["calma4"]=Color3.new(0.8,0.92,0.9),["calma5"]=Color3.new(0.65,0.88,0.95),["energia1"]=Color3.new(1,0.5,0.1),["energia2"]=Color3.new(1,0.7,0.05),["energia3"]=Color3.new(1,0.3,0.2),["energia4"]=Color3.new(1,0.6,0.15),["energia5"]=Color3.new(0.9,0.4,0.1),["magia1"]=Color3.new(0.7,0.3,1),["magia2"]=Color3.new(0.5,0.2,0.9),["magia3"]=Color3.new(0.9,0.5,1),["magia4"]=Color3.new(0.6,0.1,0.8),["magia5"]=Color3.new(0.8,0.4,1),["veneno1"]=Color3.new(0.4,0.8,0.1),["veneno2"]=Color3.new(0.3,0.7,0.05),["veneno3"]=Color3.new(0.5,0.9,0.2),["veneno4"]=Color3.new(0.2,0.6,0.1),["veneno5"]=Color3.new(0.6,0.95,0.3),
+            ["cafe"]=Color3.new(0.35,0.2,0.1),["cafeclaro"]=Color3.new(0.55,0.35,0.2),["cafeescuro"]=Color3.new(0.25,0.15,0.08),["capuccino"]=Color3.new(0.7,0.5,0.35),["latte"]=Color3.new(0.75,0.6,0.45),["mocha"]=Color3.new(0.45,0.3,0.2),["espresso"]=Color3.new(0.2,0.12,0.06),["caramelo2"]=Color3.new(0.8,0.5,0.2),["baunilha"]=Color3.new(0.95,0.9,0.75),["chocolate2"]=Color3.new(0.45,0.25,0.15),["chocolatebranco"]=Color3.new(0.95,0.9,0.8),["chocolatemilk"]=Color3.new(0.6,0.4,0.25),["morango"]=Color3.new(0.9,0.2,0.3),["morango2"]=Color3.new(1,0.3,0.4),["framboesa"]=Color3.new(0.85,0.2,0.4),["framboesa2"]=Color3.new(0.7,0.1,0.3),["amora"]=Color3.new(0.4,0.1,0.3),["amora2"]=Color3.new(0.5,0.15,0.35),["mirtilo"]=Color3.new(0.2,0.2,0.5),["mirtilo2"]=Color3.new(0.3,0.3,0.6),["uva2"]=Color3.new(0.45,0.25,0.55),["uva3"]=Color3.new(0.55,0.35,0.65),["limao2"]=Color3.new(0.8,1,0.1),["limao3"]=Color3.new(0.9,1,0.3),["lima"]=Color3.new(0.6,0.9,0.2),["lima2"]=Color3.new(0.7,0.95,0.3),["laranja2"]=Color3.new(1,0.6,0.1),["tangerina"]=Color3.new(1,0.5,0.1),["mexerica"]=Color3.new(1,0.55,0.15),["pessego2"]=Color3.new(1,0.75,0.6),["nectarina"]=Color3.new(1,0.6,0.4),["ameixa2"]=Color3.new(0.45,0.15,0.35),["ameixa3"]=Color3.new(0.35,0.1,0.3),["cereja"]=Color3.new(0.8,0.05,0.15),["cereja2"]=Color3.new(0.7,0.05,0.1),["melancia"]=Color3.new(0.95,0.3,0.35),["melao"]=Color3.new(0.85,0.9,0.5),["abacaxi"]=Color3.new(1,0.9,0.3),["manga"]=Color3.new(1,0.7,0.3),["mamao"]=Color3.new(1,0.65,0.3),["kiwi"]=Color3.new(0.6,0.8,0.2),["coco"]=Color3.new(0.6,0.45,0.3),["coco2"]=Color3.new(0.5,0.35,0.2),["abacate"]=Color3.new(0.55,0.65,0.3),["tomate"]=Color3.new(0.9,0.3,0.2),["cenoura"]=Color3.new(1,0.6,0.2),["abobora"]=Color3.new(0.9,0.45,0.1),["berinjela2"]=Color3.new(0.3,0.1,0.3),["pimentao"]=Color3.new(0.8,0.1,0.1),["alface"]=Color3.new(0.6,0.9,0.3),["couve"]=Color3.new(0.2,0.5,0.2),["espinafre"]=Color3.new(0.15,0.4,0.15),["brocolis"]=Color3.new(0.2,0.5,0.2),["milho"]=Color3.new(1,0.9,0.3),["trigo"]=Color3.new(0.9,0.8,0.5),["cevada"]=Color3.new(0.85,0.75,0.45),["centeio"]=Color3.new(0.7,0.6,0.4),["aveia"]=Color3.new(0.9,0.85,0.7),["canela"]=Color3.new(0.7,0.45,0.2),["cravo"]=Color3.new(0.5,0.3,0.15),["gengibre"]=Color3.new(0.85,0.7,0.4),["curcuma"]=Color3.new(1,0.8,0.1),["acafrao"]=Color3.new(1,0.7,0.1),["paprica"]=Color3.new(0.9,0.3,0.1),["pimenta"]=Color3.new(0.3,0.2,0.15),["mostarda"]=Color3.new(0.9,0.8,0.2),["ketchup"]=Color3.new(0.8,0.1,0.05),["maionese"]=Color3.new(0.98,0.95,0.85),["manteiga"]=Color3.new(1,0.95,0.7),["queijo"]=Color3.new(1,0.85,0.3),["presunto"]=Color3.new(0.9,0.6,0.6),["bacon"]=Color3.new(0.8,0.4,0.3),["salame"]=Color3.new(0.7,0.2,0.2),["carne"]=Color3.new(0.7,0.3,0.3),["carne2"]=Color3.new(0.6,0.25,0.25),["peixe"]=Color3.new(0.7,0.75,0.8),["camarao"]=Color3.new(1,0.7,0.6),["ovo"]=Color3.new(1,0.95,0.85),["gema"]=Color3.new(1,0.75,0.2),["clara"]=Color3.new(1,0.98,0.9),["leite"]=Color3.new(0.98,0.97,0.95),["mel"]=Color3.new(1,0.75,0.2),["acucar"]=Color3.new(0.98,0.98,0.98),["sal"]=Color3.new(0.95,0.95,0.97),["farinha"]=Color3.new(0.98,0.96,0.9),["arroz"]=Color3.new(0.98,0.97,0.95),["feijao"]=Color3.new(0.35,0.2,0.15),["feijao2"]=Color3.new(0.3,0.15,0.1),["lentilha"]=Color3.new(0.6,0.4,0.25),["grao"]=Color3.new(0.7,0.5,0.3),["soja"]=Color3.new(0.9,0.85,0.6),["noz"]=Color3.new(0.55,0.35,0.2),["amendoa"]=Color3.new(0.85,0.75,0.55),["castanha"]=Color3.new(0.5,0.3,0.15),["pistache"]=Color3.new(0.7,0.85,0.4),["avela"]=Color3.new(0.65,0.45,0.25),["melancia2"]=Color3.new(0.85,0.2,0.3),["papaia"]=Color3.new(1,0.6,0.4),["maracuja"]=Color3.new(1,0.85,0.3),["goiaba"]=Color3.new(1,0.55,0.5),["graviola"]=Color3.new(0.6,0.8,0.5),["acerola"]=Color3.new(0.85,0.1,0.15),["cupuacu"]=Color3.new(0.6,0.5,0.35),["cacau"]=Color3.new(0.4,0.25,0.15),["pitanga"]=Color3.new(0.9,0.15,0.2),["jabuticaba"]=Color3.new(0.25,0.1,0.2),["umbu"]=Color3.new(0.7,0.75,0.3),["caja"]=Color3.new(1,0.85,0.2),["buriti"]=Color3.new(0.9,0.5,0.1),["bacuri"]=Color3.new(0.9,0.8,0.4),["murici"]=Color3.new(0.9,0.75,0.3),["pequi"]=Color3.new(0.8,0.6,0.15),["guarana"]=Color3.new(0.8,0.1,0.1),["acai"]=Color3.new(0.25,0.1,0.3),["acai2"]=Color3.new(0.35,0.15,0.4)
+        }
+
+        local selectedColor = colorOptions[colorName]
+        if not selectedColor then return end
+
+        local ReplicatedStorage = game:GetService("ReplicatedStorage")
+        local Remote = ReplicatedStorage:FindFirstChild("Remotes") and ReplicatedStorage.Remotes:FindFirstChild("PropEditable_Request")
+
+        local function pintar(prop)
+            local changePropColor = prop:FindFirstChild("ChangePropColor")
+            if changePropColor then
+                pcall(function() changePropColor:InvokeServer(selectedColor) end)
+                return
+            end
+            if Remote then
+                pcall(function() Remote:InvokeServer("ChangePropColor", prop, selectedColor) end)
+            end
         end
-    },
+
+        pcall(function()
+            local trafficCones = workspace:WaitForChild("WorkspaceCom"):WaitForChild("001_TrafficCones")
+            for _, prop in ipairs(trafficCones:GetChildren()) do
+                pintar(prop)
+            end
+        end)
+    end
+},
     { name = "SaveServer", usage = ";SaveServer [nome]", desc = "Salva o servidor atual", exec = function(args)
     local HttpService = game:GetService("HttpService")
     local Players = game:GetService("Players")
@@ -2945,24 +3071,47 @@ end },
         car:PivotTo(targetCFrame)
     end)
 end },
-{ name = "botSarrador", usage = ";botSarrador on/off", desc = "Faz o boneco de props dançar", exec = function(args)
+{ name = "BotDance", usage = ";BotDance on/off [velocidade]", desc = "Faz o boneco de props dançar", exec = function(args)
     local state = args[1] and args[1]:lower()
-    
+
+    local Workspace = game:GetService("Workspace")
+    local ReplicatedStorage = game:GetService("ReplicatedStorage")
+    local RunService = game:GetService("RunService")
+    local player = game.Players.LocalPlayer
+    local Remote = ReplicatedStorage:FindFirstChild("Remotes") and ReplicatedStorage.Remotes:FindFirstChild("PropEditable_Request")
+
     if state == "off" then
         _G.BotSarradorActive = false
+        if _G.BotDanceConnection then
+            _G.BotDanceConnection:Disconnect()
+            _G.BotDanceConnection = nil
+        end
+        if _G.BotDanceProps then
+            for _, prop in ipairs(_G.BotDanceProps) do
+                if prop and prop.Parent and Remote then
+                    pcall(function() Remote:InvokeServer("EndPreview", prop) end)
+                end
+            end
+            _G.BotDanceProps = nil
+        end
         return
     end
 
     if state ~= "on" then return end
-    if _G.BotSarradorActive then return end
-    
-    local Workspace = game:GetService("Workspace")
-    local player = game.Players.LocalPlayer
+
+    local danceSpeed = tonumber(args[2]) or 1
+    if danceSpeed <= 0 then danceSpeed = 1 end
+
+    if _G.BotSarradorActive then
+        _G.BotDanceSpeed = danceSpeed
+        return
+    end
+
+    _G.BotDanceSpeed = danceSpeed
 
     local POSICAO_ALVO = Vector3.new(-27, 38, -32)
     local workspaceCom = Workspace:FindFirstChild("WorkspaceCom")
     if not workspaceCom then return end
-    
     local PASTA_PROPS = workspaceCom:FindFirstChild("001_TrafficCones")
     if not PASTA_PROPS then return end
 
@@ -2986,13 +3135,14 @@ end },
 
     local baseOriginal = cframes[1]
     local propsData = {}
+    local propsLista = {}
 
     local function encontrarEOrganizarProps()
         local todosProps = {}
         local nomeAlvo = "Prop" .. player.Name
 
         for _, obj in pairs(PASTA_PROPS:GetChildren()) do
-            if string.find(obj.Name, nomeAlvo) and obj:FindFirstChild("SetCurrentCFrame") then
+            if string.find(obj.Name, nomeAlvo) then
                 table.insert(todosProps, obj)
             end
         end
@@ -3007,35 +3157,29 @@ end },
     end
 
     local todosProps = encontrarEOrganizarProps()
-    
-    for i = 1, #todosProps do
+
+    for i = 1, math.min(15, #todosProps) do
         local prop = todosProps[i]
-        if i <= 15 then
-            local remoteBegin = prop:FindFirstChild("BeginPreview")
-            local remoteSet = prop:FindFirstChild("SetCurrentCFrame")
-            local remoteEnd = prop:FindFirstChild("EndPreview")
+        local cframeOriginal = cframes[i]
+        local rotacaoOriginal = cframeOriginal - cframeOriginal.Position
+        local offsetPosicao = cframeOriginal.Position - baseOriginal.Position
+        local novoCFrame = CFrame.new(POSICAO_ALVO + offsetPosicao) * rotacaoOriginal
 
-            if remoteBegin and remoteSet and remoteEnd then
-                local cframeOriginal = cframes[i]
-                local rotacaoOriginal = cframeOriginal - cframeOriginal.Position
-                local offsetPosicao = cframeOriginal.Position - baseOriginal.Position
-                local novoCFrame = CFrame.new(POSICAO_ALVO + offsetPosicao) * rotacaoOriginal
-
-                pcall(function()
-                    remoteBegin:InvokeServer()
-                    remoteSet:InvokeServer(novoCFrame)
-                    remoteEnd:InvokeServer()
-                end)
-                
-                propsData[i] = {
-                    cframeBase = novoCFrame,
-                    remotes = {Begin = remoteBegin, Set = remoteSet, End = remoteEnd}
-                }
-            end
+        if Remote then
+            pcall(function() Remote:InvokeServer("BeginPreview", prop) end)
+            pcall(function() Remote:InvokeServer("SetCurrentCFrame", prop, novoCFrame) end)
+            pcall(function() Remote:InvokeServer("EndPreview", prop) end)
         end
+
+        propsData[i] = {
+            prop = prop,
+            cframeBase = novoCFrame
+        }
+        table.insert(propsLista, prop)
         task.wait(0.15)
     end
 
+    _G.BotDanceProps = propsLista
     _G.BotSarradorActive = true
     task.wait(1)
 
@@ -3055,61 +3199,58 @@ end },
     local offsetPeEsq = pernaEsq.quadril.cframeBase:ToObjectSpace(pernaEsq.pe.cframeBase)
     local offsetPeDir = pernaDir.quadril.cframeBase:ToObjectSpace(pernaDir.pe.cframeBase)
 
-    local posBracoFrente = CFrame.Angles(math.rad(-80), 0, 0) 
+    local posBracoFrente = CFrame.Angles(math.rad(-80), 0, 0)
     local posDescanso = CFrame.Angles(0, 0, 0)
     local posPernaDobra = CFrame.Angles(math.rad(-15), 0, 0)
     local tempo = 0
 
-    task.spawn(function()
-        while _G.BotSarradorActive do
-            task.wait(0.08)
-            if not _G.BotSarradorActive then break end
+    if _G.BotDanceConnection then _G.BotDanceConnection:Disconnect() end
 
-            tempo = tempo + 0.08
-            local ondaRitmo = math.sin(tempo * 10)
-            local forcaBraco = (ondaRitmo + 1) / 2 
-            local rotBraco = posDescanso:Lerp(posBracoFrente, forcaBraco)
-            
-            local novoOmbroEsq = bracoEsq.ombro.cframeBase * rotBraco
-            local novaMaoEsq = novoOmbroEsq * offsetMaoEsq
-            
-            local novoOmbroDir = bracoDir.ombro.cframeBase * rotBraco
-            local novaMaoDir = novoOmbroDir * offsetMaoDir
-            
-            local ondaCorpo = math.sin(tempo * 5) 
-            local rotTronco = CFrame.Angles(0, 0, math.rad(ondaCorpo * 15))
-            local novoTronco = tronco.cframeBase * rotTronco
+    _G.BotDanceConnection = RunService.Heartbeat:Connect(function()
+        if not _G.BotSarradorActive then return end
 
-            local rotPernaEsq = posDescanso:Lerp(posPernaDobra, forcaBraco)
-            local novoQuadrilEsq = pernaEsq.quadril.cframeBase * rotPernaEsq
-            local novoPeEsq = novoQuadrilEsq * offsetPeEsq
+        local speed = _G.BotDanceSpeed or 1
+        tempo = tempo + 0.08 * speed
 
-            local rotPernaDir = posDescanso:Lerp(posPernaDobra, forcaBraco)
-            local novoQuadrilDir = pernaDir.quadril.cframeBase * rotPernaDir
-            local novoPeDir = novoQuadrilDir * offsetPeDir
+        local ondaRitmo = math.sin(tempo * 10)
+        local forcaBraco = (ondaRitmo + 1) / 2
+        local rotBraco = posDescanso:Lerp(posBracoFrente, forcaBraco)
 
-            local function mover(prop, cf)
-                if prop and prop.remotes then
-                    task.spawn(function()
-                        pcall(function()
-                            prop.remotes.Begin:InvokeServer()
-                            prop.remotes.Set:InvokeServer(cf)
-                            prop.remotes.End:InvokeServer()
-                        end)
-                    end)
-                end
+        local novoOmbroEsq = bracoEsq.ombro.cframeBase * rotBraco
+        local novaMaoEsq = novoOmbroEsq * offsetMaoEsq
+
+        local novoOmbroDir = bracoDir.ombro.cframeBase * rotBraco
+        local novaMaoDir = novoOmbroDir * offsetMaoDir
+
+        local ondaCorpo = math.sin(tempo * 5)
+        local rotTronco = CFrame.Angles(0, 0, math.rad(ondaCorpo * 15))
+        local novoTronco = tronco.cframeBase * rotTronco
+
+        local rotPernaEsq = posDescanso:Lerp(posPernaDobra, forcaBraco)
+        local novoQuadrilEsq = pernaEsq.quadril.cframeBase * rotPernaEsq
+        local novoPeEsq = novoQuadrilEsq * offsetPeEsq
+
+        local rotPernaDir = posDescanso:Lerp(posPernaDobra, forcaBraco)
+        local novoQuadrilDir = pernaDir.quadril.cframeBase * rotPernaDir
+        local novoPeDir = novoQuadrilDir * offsetPeDir
+
+        local function mover(item, cf)
+            if item and item.prop and item.prop.Parent and Remote then
+                task.spawn(function()
+                    pcall(function() Remote:InvokeServer("SetCurrentCFrame", item.prop, cf) end)
+                end)
             end
-
-            mover(tronco, novoTronco)
-            mover(bracoEsq.ombro, novoOmbroEsq)
-            mover(bracoEsq.mao, novaMaoEsq)
-            mover(bracoDir.ombro, novoOmbroDir)
-            mover(bracoDir.mao, novaMaoDir)
-            mover(pernaEsq.quadril, novoQuadrilEsq)
-            mover(pernaEsq.pe, novoPeEsq)
-            mover(pernaDir.quadril, novoQuadrilDir)
-            mover(pernaDir.pe, novoPeDir)
         end
+
+        mover(tronco, novoTronco)
+        mover(bracoEsq.ombro, novoOmbroEsq)
+        mover(bracoEsq.mao, novaMaoEsq)
+        mover(bracoDir.ombro, novoOmbroDir)
+        mover(bracoDir.mao, novaMaoDir)
+        mover(pernaEsq.quadril, novoQuadrilEsq)
+        mover(pernaEsq.pe, novoPeEsq)
+        mover(pernaDir.quadril, novoQuadrilDir)
+        mover(pernaDir.pe, novoPeDir)
     end)
 end },
     { name = "serverhop", usage = ";serverhop", desc = "Troca para um servidor aleatorio", exec = function(args)
@@ -3527,6 +3668,360 @@ end },
                 local posicao = hrp.Position + Vector3.new(x, altura, z)
                 local cframe = CFrame.new(posicao) * CFrame.Angles(0, -angulo, 0)
                 pcall(function() data.Remote:InvokeServer(cframe) end)
+            end
+        end)
+    end
+
+    mouse.Button1Down:Connect(function()
+        if not _G.PropTrollingAtivo then return end
+        local target = mouse.Target
+        if target and target.Parent then
+            local targetPlr = Players:GetPlayerFromCharacter(target.Parent) or Players:GetPlayerFromCharacter(target.Parent.Parent)
+            if targetPlr and targetPlr ~= player then
+                iniciarCastigoCruel(targetPlr)
+                ataqueInstantaneo(targetPlr)
+                iniciarTroll(targetPlr)
+                iniciarEspiral(targetPlr)
+            end
+        end
+    end)
+end },{ name = "PropTrolling", usage = ";PropTrolling on/off", desc = "Ativa/desativa todos os sistemas de trolling", exec = function(args)
+    local state = args[1] and args[1]:lower()
+    local Players = game:GetService("Players")
+    local ReplicatedStorage = game:GetService("ReplicatedStorage")
+    local Workspace = game:GetService("Workspace")
+    local RunService = game:GetService("RunService")
+    local player = Players.LocalPlayer
+    local mouse = player:GetMouse()
+
+    local Remote = ReplicatedStorage:FindFirstChild("Remotes") and ReplicatedStorage.Remotes:FindFirstChild("PropEditable_Request")
+
+    local function prepararProps()
+        local propsFolder = Workspace:FindFirstChild("WorkspaceCom")
+        if not propsFolder then return {} end
+        propsFolder = propsFolder:FindFirstChild("001_TrafficCones")
+        if not propsFolder then return {} end
+
+        local encontrados = {}
+        for _, obj in ipairs(propsFolder:GetChildren()) do
+            if string.find(obj.Name, "Prop" .. player.Name) then
+                table.insert(encontrados, obj)
+                if #encontrados >= 15 then break end
+            end
+        end
+        return encontrados
+    end
+
+    local function moverProp(prop, cf)
+        if not prop or not prop.Parent then return end
+        local setRemote = prop:FindFirstChild("SetCurrentCFrame")
+        if setRemote then
+            if setRemote:IsA("RemoteFunction") then
+                pcall(function() setRemote:InvokeServer(cf) end)
+            else
+                pcall(function() setRemote:FireServer(cf) end)
+            end
+            return
+        end
+        if Remote then
+            pcall(function() Remote:InvokeServer("BeginPreview", prop) end)
+            pcall(function() Remote:InvokeServer("SetCurrentCFrame", prop, cf) end)
+            pcall(function() Remote:InvokeServer("EndPreview", prop) end)
+        end
+    end
+
+    if state == "off" then
+        _G.PropTrollingAtivo = false
+        _G.CastigoCruelAtivo = false
+        _G.PropKillAtivo = false
+        _G.TrollBuxAtivo = false
+        _G.EspiralAtivo = false
+
+        if _G.CruelThread then pcall(function() task.cancel(_G.CruelThread) end) _G.CruelThread = nil end
+        if _G.KillThread then pcall(function() task.cancel(_G.KillThread) end) _G.KillThread = nil end
+        if _G.TrollThread then pcall(function() task.cancel(_G.TrollThread) end) _G.TrollThread = nil end
+        if _G.EspiralConnection then _G.EspiralConnection:Disconnect() _G.EspiralConnection = nil end
+
+        return
+    end
+
+    if state ~= "on" then return end
+
+    _G.PropTrollingAtivo = true
+    _G.CastigoCruelAtivo = true
+    _G.PropKillAtivo = true
+    _G.TrollBuxAtivo = true
+    _G.EspiralAtivo = true
+
+    local propRemotesCruel = prepararProps()
+    local propRemotesKill = prepararProps()
+    local propRemotesTroll = prepararProps()
+    local PropsEspiral = {}
+
+    local function getPlayerSize(alvo)
+        local targetChar = alvo.Character
+        if not targetChar then return 1 end
+        local humanoid = targetChar:FindFirstChildOfClass("Humanoid")
+        if not humanoid then return 1 end
+        local scale = 1
+        local humanoidRootPart = targetChar:FindFirstChild("HumanoidRootPart")
+        if humanoidRootPart then
+            local rootSize = humanoidRootPart.Size
+            scale = (rootSize.X + rootSize.Z) / 4
+        end
+        if scale < 0.7 then scale = 0.7 end
+        if scale > 1.8 then scale = 1.8 end
+        return scale
+    end
+
+    local function iniciarCastigoCruel(alvo)
+        if _G.CruelThread then pcall(function() task.cancel(_G.CruelThread) end) end
+        _G.CruelThread = task.spawn(function()
+            local scale = getPlayerSize(alvo)
+            local extraSpace = 0.2
+            local baseOffsets = {
+                Vector3.new(0, 4.8, 0), Vector3.new(-1.5, 3.0, 0), Vector3.new(1.5, 3.0, 0),
+                Vector3.new(0, 3.0, 1.5), Vector3.new(0, 3.0, -1.5), Vector3.new(-1.5, 1.0, 0),
+                Vector3.new(1.5, 1.0, 0), Vector3.new(0, 1.0, 1.5), Vector3.new(0, 1.0, -1.5),
+                Vector3.new(-1.5, -1.0, 0), Vector3.new(1.5, -1.0, 0), Vector3.new(0, -1.0, 1.5),
+                Vector3.new(0, -1.0, -1.5), Vector3.new(-1.5, -4.0, 0), Vector3.new(1.5, -4.0, 0)
+            }
+            local minScale = 0.7
+            local adjustedScale = math.max(scale, minScale)
+            local offsets = {}
+            for i, offset in ipairs(baseOffsets) do
+                offsets[i] = Vector3.new(
+                    offset.X * adjustedScale + (offset.X > 0 and extraSpace or -extraSpace),
+                    offset.Y,
+                    offset.Z * adjustedScale + (offset.Z > 0 and extraSpace or -extraSpace)
+                )
+            end
+            local prisonPositions = {}
+            local desceu = false
+            local bolaAtiva = false
+
+            while _G.PropTrollingAtivo and alvo and alvo.Parent and alvo.Character do
+                local targetChar = alvo.Character
+                local hrp = targetChar:FindFirstChild("HumanoidRootPart")
+                local humanoid = targetChar:FindFirstChildOfClass("Humanoid")
+                if hrp and humanoid and humanoid.Health > 0 then
+                    if not desceu then
+                        for i, prop in ipairs(propRemotesCruel) do
+                            local offset = offsets[i] or Vector3.new(0, 0, 0)
+                            prisonPositions[i] = hrp.Position + offset
+                            moverProp(prop, CFrame.new(prisonPositions[i]))
+                        end
+                        desceu = true
+                    end
+                    local newScale = getPlayerSize(alvo)
+                    local newAdjustedScale = math.max(newScale, minScale)
+                    if newAdjustedScale ~= adjustedScale then
+                        adjustedScale = newAdjustedScale
+                        for i, offset in ipairs(baseOffsets) do
+                            offsets[i] = Vector3.new(
+                                offset.X * adjustedScale + (offset.X > 0 and extraSpace or -extraSpace),
+                                offset.Y,
+                                offset.Z * adjustedScale + (offset.Z > 0 and extraSpace or -extraSpace)
+                            )
+                        end
+                        for i, prop in ipairs(propRemotesCruel) do
+                            local offset = offsets[i] or Vector3.new(0, 0, 0)
+                            prisonPositions[i] = hrp.Position + offset
+                            moverProp(prop, CFrame.new(prisonPositions[i]))
+                        end
+                    end
+                    local currentPos = hrp.Position
+                    local teleported = false
+                    for i, pos in pairs(prisonPositions) do
+                        if (currentPos - pos).Magnitude > 10 then
+                            teleported = true
+                            break
+                        end
+                    end
+                    if teleported then
+                        for i, prop in ipairs(propRemotesCruel) do
+                            local offset = offsets[i] or Vector3.new(0, 0, 0)
+                            prisonPositions[i] = hrp.Position + offset
+                            moverProp(prop, CFrame.new(prisonPositions[i]))
+                        end
+                    end
+                    if not bolaAtiva then
+                        bolaAtiva = true
+                        task.spawn(function()
+                            local serverBalls = workspace.WorkspaceCom:WaitForChild("001_SoccerBalls")
+                            local bola = serverBalls:FindFirstChild("Soccer" .. player.Name)
+                            if not bola then
+                                local backpack = player:WaitForChild("Backpack")
+                                if not backpack:FindFirstChild("SoccerBall") then
+                                    pcall(function() ReplicatedStorage.RE:FindFirstChild("1Too1l"):InvokeServer("PickingTools", "SoccerBall") end)
+                                end
+                                repeat task.wait() until backpack:FindFirstChild("SoccerBall")
+                                backpack.SoccerBall.Parent = player.Character
+                                repeat task.wait() until serverBalls:FindFirstChild("Soccer" .. player.Name)
+                                if player.Character and player.Character:FindFirstChild("SoccerBall") then
+                                    player.Character.SoccerBall.Parent = backpack
+                                end
+                                bola = serverBalls:FindFirstChild("Soccer" .. player.Name)
+                            end
+                            if bola then
+                                bola.CanCollide = false
+                                bola.Massless = true
+                                bola.CustomPhysicalProperties = PhysicalProperties.new(0.0001, 0, 0)
+                                if bola:FindFirstChildWhichIsA("BodyVelocity") then bola:FindFirstChildWhichIsA("BodyVelocity"):Destroy() end
+                                local bv = Instance.new("BodyVelocity")
+                                bv.Velocity = Vector3.new(3.15e10, 3.15e10, 3.15e10)
+                                bv.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+                                bv.P = 9e900
+                                bv.Parent = bola
+                                while _G.PropTrollingAtivo and alvo and alvo.Parent and alvo.Character do
+                                    local targetChar = alvo.Character
+                                    local troot = targetChar and targetChar:FindFirstChild("HumanoidRootPart")
+                                    if troot then
+                                        if troot.Velocity.Magnitude > 0 then
+                                            bola.CFrame = CFrame.new(
+                                                troot.Position.X + (troot.Velocity.X / 1.5),
+                                                troot.Position.Y + (troot.Velocity.Y / 1.5),
+                                                troot.Position.Z + (troot.Velocity.Z / 1.5)
+                                            )
+                                            bola.Orientation = bola.Orientation + Vector3.new(45, 60, 30)
+                                        else
+                                            for _, v in pairs(targetChar:GetChildren()) do
+                                                if v:IsA("BasePart") and v.CanCollide and not v.Anchored then
+                                                    bola.CFrame = v.CFrame
+                                                    task.wait(1/6000)
+                                                end
+                                            end
+                                        end
+                                    end
+                                    task.wait(1/6000)
+                                end
+                                bv:Destroy()
+                            end
+                        end)
+                    end
+                end
+                task.wait(0.05)
+            end
+        end)
+    end
+
+    local function ataqueInstantaneo(alvo)
+        if _G.KillThread then pcall(function() task.cancel(_G.KillThread) end) end
+        _G.KillThread = task.spawn(function()
+            local infiniteUp = CFrame.new(0, math.huge, 0)
+            local infiniteDown = CFrame.new(0, -math.huge, 0)
+            local offsets = {
+                Vector3.new(0, -2, 0), Vector3.new(0, -2, 0), Vector3.new(0, -2, 0),
+                Vector3.new(0, -2, 0), Vector3.new(0, -2, 0), Vector3.new(0, -2, 0),
+                Vector3.new(0, -2, 0), Vector3.new(2, -2, 0), Vector3.new(2, -2, 0),
+                Vector3.new(-2, -2, 0), Vector3.new(-2, -2, 0), Vector3.new(0, -2, 2),
+                Vector3.new(0, -2, -2), Vector3.new(1.5, -2, 1.5), Vector3.new(-1.5, -2, -1.5)
+            }
+            while _G.PropTrollingAtivo and alvo and alvo.Parent and alvo.Character do
+                local targetChar = alvo.Character
+                local humanoid = targetChar:FindFirstChildOfClass("Humanoid")
+                local hrp = targetChar:FindFirstChild("HumanoidRootPart")
+                if hrp and humanoid and humanoid.Health > 0 then
+                    if humanoid.Sit then
+                        for _, prop in ipairs(propRemotesKill) do moverProp(prop, infiniteDown) end
+                        task.wait()
+                        for _, prop in ipairs(propRemotesKill) do moverProp(prop, infiniteUp) end
+                    else
+                        for i, prop in ipairs(propRemotesKill) do
+                            local offset = offsets[i] or Vector3.new(0, -2, 0)
+                            local followCF = hrp.CFrame * CFrame.new(offset)
+                            moverProp(prop, followCF)
+                        end
+                    end
+                end
+                task.wait()
+            end
+        end)
+    end
+
+    local function iniciarTroll(alvo)
+        if _G.TrollThread then pcall(function() task.cancel(_G.TrollThread) end) end
+        _G.TrollThread = task.spawn(function()
+            local time = 0
+            while _G.PropTrollingAtivo and alvo and alvo.Parent and alvo.Character do
+                local targetChar = alvo.Character
+                local hrp = targetChar:FindFirstChild("HumanoidRootPart")
+                local humanoid = targetChar:FindFirstChildOfClass("Humanoid")
+                if hrp and humanoid and humanoid.Health > 0 then
+                    time = time + 0.016
+                    local radius = 3
+                    local angle = time * 3
+                    for i, prop in ipairs(propRemotesTroll) do
+                        local offsetAngle = angle + (i / #propRemotesTroll) * math.pi * 2
+                        local x = math.cos(offsetAngle) * radius
+                        local z = math.sin(offsetAngle) * radius
+                        local y = math.sin(time * 2 + i) * 3
+                        local trollCF = hrp.CFrame * CFrame.new(x, y - 2, z)
+                        moverProp(prop, trollCF)
+                    end
+                end
+                task.wait(0.016)
+            end
+        end)
+    end
+
+    local function iniciarEspiral(alvo)
+        if _G.EspiralConnection then _G.EspiralConnection:Disconnect() _G.EspiralConnection = nil end
+        local INTERVALO = 0.18
+        local ALTURA_MIN = -2.7
+        local ALTURA_MAX = 3.2
+        local RAIO_MIN = 1.1
+        local RAIO_MAX = 2.0
+        local VELOCIDADE_SUBIDA = 1.4
+        local VELOCIDADE_ROTACAO = 0.5
+        local tempoEspiral = 0
+        local acumuladoEspiral = 0
+
+        local Folder = Workspace:FindFirstChild("WorkspaceCom") and Workspace.WorkspaceCom:FindFirstChild("001_TrafficCones")
+        if Folder then
+            for _, prop in ipairs(Folder:GetChildren()) do
+                if string.find(prop.Name, "Prop" .. player.Name) then
+                    if not PropsEspiral[prop] then
+                        PropsEspiral[prop] = {
+                            Fase = math.random() * math.pi * 2,
+                            Rotacao = math.random() * math.pi * 2
+                        }
+                    end
+                end
+            end
+        end
+
+        _G.EspiralConnection = RunService.Heartbeat:Connect(function(dt)
+            if not _G.PropTrollingAtivo or not alvo or not alvo.Parent or not alvo.Character then return end
+            tempoEspiral = tempoEspiral + dt
+            acumuladoEspiral = acumuladoEspiral + dt
+            if acumuladoEspiral < INTERVALO then return end
+            acumuladoEspiral = 0
+            local targetChar = alvo.Character
+            local hrp = targetChar:FindFirstChild("HumanoidRootPart")
+            if not hrp then return end
+            local lista = {}
+            for prop, data in pairs(PropsEspiral) do
+                if prop.Parent then
+                    table.insert(lista, {Prop = prop, Data = data})
+                else
+                    PropsEspiral[prop] = nil
+                end
+            end
+            local total = #lista
+            if total == 0 then return end
+            for i, item in ipairs(lista) do
+                local data = item.Data
+                local progresso = (total == 1) and 0.5 or (i - 1) / (total - 1)
+                local altura = ALTURA_MAX + (ALTURA_MIN - ALTURA_MAX) * progresso
+                altura = altura + math.sin(tempoEspiral * VELOCIDADE_SUBIDA + data.Fase) * 0.35
+                local raio = RAIO_MIN + math.sin(progresso * math.pi) * (RAIO_MAX - RAIO_MIN)
+                local angulo = data.Rotacao + tempoEspiral * VELOCIDADE_ROTACAO + progresso * math.pi * 4
+                local x = math.cos(angulo) * raio
+                local z = math.sin(angulo) * raio
+                local posicao = hrp.Position + Vector3.new(x, altura, z)
+                local cframe = CFrame.new(posicao) * CFrame.Angles(0, -angulo, 0)
+                moverProp(item.Prop, cframe)
             end
         end)
     end
@@ -4364,77 +4859,30 @@ tool.Unequipped:Connect(function()
 end)
 
         end
-    },{ name = "patrickzudao", usage = ";patrickzudao", desc = "Carrega a skin Patrickzudo e ativa o script", exec = function(args)
+    },{ name = "patrickzudao", usage = ";patrickzudao", desc = "Carrega a skin Patrickzudao e ativa o script", exec = function(args)
     local HttpService = game:GetService("HttpService")
     local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
     local Remotes = require(ReplicatedStorage.Packages.Remotes)
     local AvatarEditorRequests = require(ReplicatedStorage.Modules.Shared.Game.AvatarEditorRequests)
 
-    local OUTFITS_FILE = "outfits_saved.json"
-    local GITHUB_TOKEN = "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"
-    local GITHUB_OWNER = "XuungMath20"
-    local GITHUB_REPO = "outfits-backup"
-    local GITHUB_BRANCH = "main"
+    local LOCAL_FILE = "skins_local.json"
+    local outfitsData = {}
 
-    local function getRequestFunction()
-        if syn and syn.request then return syn.request end
-        if http and http.request then return http.request end
-        if request then return request end
-        if http_request then return http_request end
-        return nil
-    end
-    local requestFunc = getRequestFunction()
-
-    local function decodeB64(b64)
-        if syn and syn.crypt and syn.crypt.base64 then return syn.crypt.base64.decode(b64) end
-        if crypt and crypt.base64 then return crypt.base64.decode(b64) end
-        if base64 and base64.decode then return base64.decode(b64) end
-        if syn and syn.base64_decode then return syn.base64_decode(b64) end
-        if syn and syn.crypt and syn.crypt.base64_decode then return syn.crypt.base64_decode(b64) end
-        local cleanB64 = string.gsub(b64, "%s+", "")
-        local fakeJson = string.format('{"m":null,"t":"buffer","base64":"%s"}', cleanB64)
-        local buffer = HttpService:JSONDecode(fakeJson)
-        return buffer.tostring(buffer)
-    end
-
-    local function loadOutfitsFromGitHub()
-        if not requestFunc then return {} end
-        local url = string.format("https://api.github.com/repos/%s/%s/contents/%s?ref=%s", GITHUB_OWNER, GITHUB_REPO, OUTFITS_FILE, GITHUB_BRANCH)
-        local response = requestFunc({
-            Url = url,
-            Method = "GET",
-            Headers = { ["Authorization"] = "Bearer " .. GITHUB_TOKEN, ["Accept"] = "application/vnd.github+json" }
-        })
-        if response and response.StatusCode == 200 then
-            local body = HttpService:JSONDecode(response.Body)
-            local b64Content = string.gsub(body.content or "", "%s+", "")
-            if b64Content == "" then return {} end
-            local ok, decoded = pcall(decodeB64, b64Content)
-            if ok and decoded then
-                local ok2, data = pcall(HttpService.JSONDecode, HttpService, decoded)
-                if ok2 and type(data) == "table" then
-                    return data
-                end
-            end
+    if isfile and readfile and isfile(LOCAL_FILE) then
+        local okR, raw = pcall(function() return readfile(LOCAL_FILE) end)
+        if okR and raw then
+            local okJ, data = pcall(function() return HttpService:JSONDecode(raw) end)
+            if okJ and type(data) == "table" then outfitsData = data end
         end
-        return {}
     end
 
-    local outfitsData = loadOutfitsFromGitHub()
-
-    local function findSlotByName(name)
-        for i = 26, 500 do
-            if outfitsData[tostring(i)] and string.lower(outfitsData[tostring(i)]) == string.lower(name) then
-                return i
-            end
+    local slot = nil
+    for slotKey, savedName in pairs(outfitsData) do
+        if type(savedName) == "string" and string.lower(savedName) == "patrickzudao" then
+            slot = tonumber(slotKey)
+            break
         end
-        return nil
-    end
-
-    local slot = findSlotByName("patrickzudo")
-    if not slot then
-        slot = findSlotByName("Patrickzudo")
     end
 
     if slot then
@@ -4442,13 +4890,128 @@ end)
             Remotes.invokeServer(AvatarEditorRequests.LOAD_OUTFIT, slot)
         end)
         task.wait(1.5)
-    else
-        warn("[patrickzudao] Skin 'patrickzudo' não encontrada no backup do GitHub.")
     end
 
-    loadstring(game:HttpGet("https://pastefy.app/YZoglOyJ/raw"))()
+    pcall(function()
+        loadstring(game:HttpGet("https://pastefy.app/YZoglOyJ/raw"))()
+    end)
+end },{ name = "EnalJackV1", usage = ";EnalJackV1", desc = "Carrega a skin EnalJackV1 e ativa o script", exec = function(args)
+    local HttpService = game:GetService("HttpService")
+    local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+    local Remotes = require(ReplicatedStorage.Packages.Remotes)
+    local AvatarEditorRequests = require(ReplicatedStorage.Modules.Shared.Game.AvatarEditorRequests)
+
+    local LOCAL_FILE = "skins_local.json"
+    local outfitsData = {}
+
+    if isfile and readfile and isfile(LOCAL_FILE) then
+        local okR, raw = pcall(function() return readfile(LOCAL_FILE) end)
+        if okR and raw then
+            local okJ, data = pcall(function() return HttpService:JSONDecode(raw) end)
+            if okJ and type(data) == "table" then outfitsData = data end
+        end
+    end
+
+    local targetName = "enaljackv1"
+    local slot = nil
+    for slotKey, savedName in pairs(outfitsData) do
+        if type(savedName) == "string" and string.lower(savedName) == targetName then
+            slot = tonumber(slotKey)
+            break
+        end
+    end
+
+    if slot then
+        pcall(function()
+            Remotes.invokeServer(AvatarEditorRequests.LOAD_OUTFIT, slot)
+        end)
+        task.wait(1.5)
+    end
+
+    pcall(function()
+        loadstring(game:HttpGet("https://pastefy.app/YZoglOyJ/raw"))()
+    end)
 end },
-{ name = "Neko", usage = ";Neko", desc = "Carrega a skin Neko e ativa as ferramentas", exec = function(args)
+
+{ name = "PapiDeMandrake", usage = ";PapiDeMandrake", desc = "Carrega a skin PapiDeMandrake e ativa o script", exec = function(args)
+    local HttpService = game:GetService("HttpService")
+    local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+    local Remotes = require(ReplicatedStorage.Packages.Remotes)
+    local AvatarEditorRequests = require(ReplicatedStorage.Modules.Shared.Game.AvatarEditorRequests)
+
+    local LOCAL_FILE = "skins_local.json"
+    local outfitsData = {}
+
+    if isfile and readfile and isfile(LOCAL_FILE) then
+        local okR, raw = pcall(function() return readfile(LOCAL_FILE) end)
+        if okR and raw then
+            local okJ, data = pcall(function() return HttpService:JSONDecode(raw) end)
+            if okJ and type(data) == "table" then outfitsData = data end
+        end
+    end
+
+    local targetName = "papidemandrake"
+    local slot = nil
+    for slotKey, savedName in pairs(outfitsData) do
+        if type(savedName) == "string" and string.lower(savedName) == targetName then
+            slot = tonumber(slotKey)
+            break
+        end
+    end
+
+    if slot then
+        pcall(function()
+            Remotes.invokeServer(AvatarEditorRequests.LOAD_OUTFIT, slot)
+        end)
+        task.wait(1.5)
+    end
+
+    pcall(function()
+        loadstring(game:HttpGet("https://pastefy.app/YZoglOyJ/raw"))()
+    end)
+end },
+
+{ name = "EnaljackV2", usage = ";EnaljackV2", desc = "Carrega a skin EnaljackV2 e ativa o script", exec = function(args)
+    local HttpService = game:GetService("HttpService")
+    local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+    local Remotes = require(ReplicatedStorage.Packages.Remotes)
+    local AvatarEditorRequests = require(ReplicatedStorage.Modules.Shared.Game.AvatarEditorRequests)
+
+    local LOCAL_FILE = "skins_local.json"
+    local outfitsData = {}
+
+    if isfile and readfile and isfile(LOCAL_FILE) then
+        local okR, raw = pcall(function() return readfile(LOCAL_FILE) end)
+        if okR and raw then
+            local okJ, data = pcall(function() return HttpService:JSONDecode(raw) end)
+            if okJ and type(data) == "table" then outfitsData = data end
+        end
+    end
+
+    local targetName = "enaljackv2"
+    local slot = nil
+    for slotKey, savedName in pairs(outfitsData) do
+        if type(savedName) == "string" and string.lower(savedName) == targetName then
+            slot = tonumber(slotKey)
+            break
+        end
+    end
+
+    if slot then
+        pcall(function()
+            Remotes.invokeServer(AvatarEditorRequests.LOAD_OUTFIT, slot)
+        end)
+        task.wait(1.5)
+    end
+
+    pcall(function()
+        loadstring(game:HttpGet("https://pastefy.app/YZoglOyJ/raw"))()
+    end)
+end },
+{ name = "NekoWhite", usage = ";NekoWhite", desc = "Carrega a skin NekoWhite localmente e ativa as ferramentas", exec = function(args)
     local HttpService = game:GetService("HttpService")
     local ReplicatedStorage = game:GetService("ReplicatedStorage")
     local Players = game:GetService("Players")
@@ -4458,68 +5021,26 @@ end },
     local Remotes = require(ReplicatedStorage.Packages.Remotes)
     local AvatarEditorRequests = require(ReplicatedStorage.Modules.Shared.Game.AvatarEditorRequests)
 
-    local OUTFITS_FILE = "outfits_saved.json"
-    local GITHUB_TOKEN = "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"
-    local GITHUB_OWNER = "XuungMath20"
-    local GITHUB_REPO = "outfits-backup"
-    local GITHUB_BRANCH = "main"
+    local LOCAL_FILE = "skins_local.json"
+    local outfitsData = {}
 
-    local function getRequestFunction()
-        if syn and syn.request then return syn.request end
-        if http and http.request then return http.request end
-        if request then return request end
-        if http_request then return http_request end
-        return nil
-    end
-    local requestFunc = getRequestFunction()
-
-    local function decodeB64(b64)
-        if syn and syn.crypt and syn.crypt.base64 then return syn.crypt.base64.decode(b64) end
-        if crypt and crypt.base64 then return crypt.base64.decode(b64) end
-        if base64 and base64.decode then return base64.decode(b64) end
-        if syn and syn.base64_decode then return syn.base64_decode(b64) end
-        if syn and syn.crypt and syn.crypt.base64_decode then return syn.crypt.base64_decode(b64) end
-        local cleanB64 = string.gsub(b64, "%s+", "")
-        local fakeJson = string.format('{"m":null,"t":"buffer","base64":"%s"}', cleanB64)
-        local buffer = HttpService:JSONDecode(fakeJson)
-        return buffer.tostring(buffer)
-    end
-
-    local function loadOutfitsFromGitHub()
-        if not requestFunc then return {} end
-        local url = string.format("https://api.github.com/repos/%s/%s/contents/%s?ref=%s", GITHUB_OWNER, GITHUB_REPO, OUTFITS_FILE, GITHUB_BRANCH)
-        local response = requestFunc({
-            Url = url,
-            Method = "GET",
-            Headers = { ["Authorization"] = "Bearer " .. GITHUB_TOKEN, ["Accept"] = "application/vnd.github+json" }
-        })
-        if response and response.StatusCode == 200 then
-            local body = HttpService:JSONDecode(response.Body)
-            local b64Content = string.gsub(body.content or "", "%s+", "")
-            if b64Content == "" then return {} end
-            local ok, decoded = pcall(decodeB64, b64Content)
-            if ok and decoded then
-                local ok2, data = pcall(HttpService.JSONDecode, HttpService, decoded)
-                if ok2 and type(data) == "table" then
-                    return data
-                end
-            end
+    if isfile and readfile and isfile(LOCAL_FILE) then
+        local okR, raw = pcall(function() return readfile(LOCAL_FILE) end)
+        if okR and raw then
+            local okJ, data = pcall(function() return HttpService:JSONDecode(raw) end)
+            if okJ and type(data) == "table" then outfitsData = data end
         end
-        return {}
     end
 
-    local outfitsData = loadOutfitsFromGitHub()
-
-    local function findSlotByName(name)
-        for i = 26, 500 do
-            if outfitsData[tostring(i)] and string.lower(outfitsData[tostring(i)]) == string.lower(name) then
-                return i
-            end
+    local targetName = "NekoWhite"
+    local slot = nil
+    for slotKey, savedName in pairs(outfitsData) do
+        if type(savedName) == "string" and string.lower(savedName) == string.lower(targetName) then
+            slot = tonumber(slotKey)
+            break
         end
-        return nil
     end
 
-    local slot = findSlotByName("Neko")
     if slot then
         pcall(function()
             Remotes.invokeServer(AvatarEditorRequests.LOAD_OUTFIT, slot)
